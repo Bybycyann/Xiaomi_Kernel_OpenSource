@@ -29,6 +29,9 @@ jobs:
           {
             echo "== defconfig"; make $MAKE_OPTS vendor/elish_user_defconfig
             echo "== olddefconfig"; make $MAKE_OPTS olddefconfig
+            echo "== disable RELOCATABLE/RANDOMIZE_BASE (binutils relocation limit)"; scripts/config --file out/.config -d RELOCATABLE -d RANDOMIZE_BASE
+            make $MAKE_OPTS olddefconfig
+            grep -E 'CONFIG_RELOCATABLE|CONFIG_RANDOMIZE_BASE' out/.config
             echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
             echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
           } 2>&1 | tee build.log
