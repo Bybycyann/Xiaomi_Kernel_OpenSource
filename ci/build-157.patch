@@ -35963,9 +35963,18 @@ index a5ab774da4c..fb28fd2d6f1 100644
  	{ }
  };
 diff --git a/drivers/input/touchscreen/nt36523/nt36xxx.c b/drivers/input/touchscreen/nt36523/nt36xxx.c
-index 9dfa60e399e..a31215e2486 100644
+index 9dfa60e399e..596c5b19ddf 100644
 --- a/drivers/input/touchscreen/nt36523/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36523/nt36xxx.c
+@@ -1099,7 +1099,7 @@ void nvt_ts_wakeup_gesture_report(uint8_t gesture_id, uint8_t *data)
+ 
+ #endif
+ 
+-static void release_pen_event() {
++static void release_pen_event(void) {
+ 	if (ts && ts->pen_input_dev) {
+ 		input_report_abs(ts->pen_input_dev, ABS_X, 0);
+ 		input_report_abs(ts->pen_input_dev, ABS_Y, 0);
 @@ -2208,7 +2208,7 @@ static void nvt_pen_charge_state_change_work(struct work_struct *work)
  	disable_pen_input_device(ts->pen_is_charge);
  }
@@ -114086,6 +114095,19 @@ index 2b833054e3b..bdb28e0229e 100644
  				if (urb->status) {
  					if (!err)
  						err = -ENODEV;
+diff --git a/techpack/camera/drivers/cam_req_mgr/cam_req_mgr_util.c b/techpack/camera/drivers/cam_req_mgr/cam_req_mgr_util.c
+index 5ffb737ef88..e12c0ffed36 100644
+--- a/techpack/camera/drivers/cam_req_mgr/cam_req_mgr_util.c
++++ b/techpack/camera/drivers/cam_req_mgr/cam_req_mgr_util.c
+@@ -18,7 +18,7 @@
+ static struct cam_req_mgr_util_hdl_tbl *hdl_tbl;
+ static DEFINE_SPINLOCK(hdl_tbl_lock);
+ 
+-static hdl_count = 0;
++static int hdl_count = 0;
+ int cam_req_mgr_util_init(void)
+ {
+ 	int rc = 0;
 diff --git a/tools/accounting/getdelays.c b/tools/accounting/getdelays.c
 index 8cb504d3038..5ef1c15e88a 100644
 --- a/tools/accounting/getdelays.c
