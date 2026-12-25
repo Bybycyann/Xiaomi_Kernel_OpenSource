@@ -73,6 +73,26 @@ index 00000000000..b3c5013ad89
 +source "techpack/data/Kconfig"
 +
 +endmenu
+diff --git a/techpack/audio/Makefile b/techpack/audio/Makefile
+index ce8c0f37ae3..860025cddbe 100644
+--- a/techpack/audio/Makefile
++++ b/techpack/audio/Makefile
+@@ -59,11 +59,9 @@ LINUXINCLUDE    += \
+ endif
+ obj-y += soc/
+ obj-y += dsp/
+-obj-y += dsp/elliptic
+-#for mius start
+-ifeq ($(CONFIG_US_PROXIMITY), y)
+-obj-y += dsp/mius
+-endif
+-#for mius end
++# NOTE: dsp/elliptic (and dsp/mius when CONFIG_US_PROXIMITY=y) are already
++# compiled into q6_dlkm via dsp/Kbuild. The vendor Makefile additionally lists
++# them as obj-y here without a trailing slash, which makes in-tree kbuild
++# treat them as flat object files (ar: file format not recognized).
+ obj-y += ipc/
+ obj-y += asoc/
 diff --git a/techpack/audio/asoc/Kbuild b/techpack/audio/asoc/Kbuild
 index bad3f8532c4..0d6ef4de53a 100755
 --- a/techpack/audio/asoc/Kbuild
