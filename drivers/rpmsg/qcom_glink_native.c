@@ -1195,7 +1195,7 @@ static int qcom_glink_handle_signals(struct qcom_glink *glink,
 	channel->rsigs = signals;
 
 	if (channel->ept.sig_cb)
-		channel->ept.sig_cb(channel->ept.rpdev, old, channel->rsigs);
+		channel->ept.sig_cb(channel->ept.rdev, old, channel->rsigs);
 
 	CH_INFO(channel, "old:%d new:%d\n", old, channel->rsigs);
 
