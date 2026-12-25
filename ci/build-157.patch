@@ -5200,6 +5200,19 @@ index 5dcc942906d..ca565853dea 100644
  }
  
  /*
+diff --git a/arch/arm64/kernel/smp.c b/arch/arm64/kernel/smp.c
+index f2ccfdd6597..32eafc34237 100644
+--- a/arch/arm64/kernel/smp.c
++++ b/arch/arm64/kernel/smp.c
+@@ -836,7 +836,7 @@ DEFINE_PER_CPU(struct pt_regs, regs_before_stop);
+ /*
+  * ipi_cpu_stop - handle IPI from smp_send_stop()
+  */
+-extern in_long_press;
++extern int in_long_press;
+ static void ipi_cpu_stop(unsigned int cpu, struct pt_regs *regs)
+ {
+ 	if ((system_state == SYSTEM_BOOTING ||system_state == SYSTEM_RUNNING) && (!in_long_press)) {
 diff --git a/arch/arm64/kernel/sys_compat.c b/arch/arm64/kernel/sys_compat.c
 index 010212d3570..3ef9d0a3ac1 100644
 --- a/arch/arm64/kernel/sys_compat.c
@@ -81594,7 +81607,7 @@ index a6396bf721a..4ca167017d6 100644
  	return err;
  }
 diff --git a/fs/dcache.c b/fs/dcache.c
-index bc5755e3c3f..0de76082f66 100644
+index bc5755e3c3f..ce393d6e663 100644
 --- a/fs/dcache.c
 +++ b/fs/dcache.c
 @@ -851,17 +851,19 @@ struct dentry *dget_parent(struct dentry *dentry)
@@ -81618,23 +81631,11 @@ index bc5755e3c3f..0de76082f66 100644
  			return ret;
  		dput(ret);
  	}
-@@ -2691,6 +2693,20 @@ static void copy_name(struct dentry *dentry, struct dentry *target)
+@@ -2691,6 +2693,8 @@ static void copy_name(struct dentry *dentry, struct dentry *target)
  		kfree_rcu(old_name, u.head);
  }
  
-+/*
-+ * When d_splice_alias() moves a directory's encrypted alias to its decrypted
-+ * alias as a result of the encryption key being added, DCACHE_ENCRYPTED_NAME
-+ * must be cleared.  Note that we don't have to support arbitrary moves of this
-+ * flag because fscrypt doesn't allow encrypted aliases to be the source or
-+ * target of a rename().
-+ */
-+static inline void fscrypt_handle_d_move(struct dentry *dentry)
-+{
-+#if IS_ENABLED(CONFIG_FS_ENCRYPTION)
-+	dentry->d_flags &= ~DCACHE_ENCRYPTED_NAME;
-+#endif
-+}
++/* fscrypt_handle_d_move() is provided by include/linux/fscrypt.h */
 +
  /*
   * __d_move - move a dentry
@@ -93192,6 +93193,28 @@ index f5ce9f7ec13..28db51274ed 100644
  	error = load_image_and_restore();
  	thaw_processes();
   Finish:
+diff --git a/kernel/power/power_debug.c b/kernel/power/power_debug.c
+index b0e56a9b9d5..1a5088ec90b 100644
+--- a/kernel/power/power_debug.c
++++ b/kernel/power/power_debug.c
+@@ -85,7 +85,7 @@ void pm_trigger_system_event_record(enum system_event_type type, void *data)
+ 	return;
+ }
+ 
+-static int pm_debug_suspend()
++static int pm_debug_suspend(void)
+ {
+ 	int ret = 0;
+ 
+@@ -168,7 +168,7 @@ static int __init pm_debug_init(void)
+ 	return ret;
+ }
+ 
+-static void __exit pm_debug_exit()
++static void __exit pm_debug_exit(void)
+ {
+ }
+ 
 diff --git a/kernel/printk/internal.h b/kernel/printk/internal.h
 index 0f1898820cb..c27d4705884 100644
 --- a/kernel/printk/internal.h
