@@ -1279,6 +1279,22 @@ index be24e43f27e..3ed4f21158c 100644
  		-D__linux__
  
  cppflags-$(CONFIG_PTT_SOCK_SVC_ENABLE) += -DPTT_SOCK_SVC_ENABLE
+diff --git a/drivers/staging/qcacld-3.0/configs/qca6390_defconfig b/drivers/staging/qcacld-3.0/configs/qca6390_defconfig
+index 15bbe73a0d8..24e4ba47222 100644
+--- a/drivers/staging/qcacld-3.0/configs/qca6390_defconfig
++++ b/drivers/staging/qcacld-3.0/configs/qca6390_defconfig
+@@ -637,7 +637,11 @@ CONFIG_FEATURE_WLAN_LPHB := y
+ CONFIG_QCA_SUPPORT_TX_THROTTLE := y
+ CONFIG_WMI_INTERFACE_EVENT_LOGGING := y
+ CONFIG_WLAN_FEATURE_LINK_LAYER_STATS := y
++ifeq ($(CONFIG_WLAN_DEBUGFS), y)
+ CONFIG_WLAN_FEATURE_MIB_STATS := y
++else
++CONFIG_WLAN_FEATURE_MIB_STATS := n
++endif
+ CONFIG_FEATURE_WLAN_EXTSCAN := n
+ CONFIG_WMI_BCN_OFFLOAD := y
+ CONFIG_160MHZ_SUPPORT := y
 diff --git a/fs/Kconfig b/fs/Kconfig
 index b8d003f02b7..1389e6da197 100644
 --- a/fs/Kconfig
