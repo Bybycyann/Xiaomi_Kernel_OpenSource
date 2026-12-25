@@ -1245,10 +1245,10 @@ index d85c929727b..58bc93465c7 100644
  obj-$(CONFIG_KPERFEVENTS)	+= kperfevents/
 +obj-$(CONFIG_QCA_CLD_WLAN)	+= qcacld-3.0/
 diff --git a/drivers/staging/qcacld-3.0/Kbuild b/drivers/staging/qcacld-3.0/Kbuild
-index be24e43f27e..3ed4f21158c 100644
+index be24e43f27e..99ac63e8993 100644
 --- a/drivers/staging/qcacld-3.0/Kbuild
 +++ b/drivers/staging/qcacld-3.0/Kbuild
-@@ -9,12 +9,19 @@ endif
+@@ -9,12 +9,23 @@ endif
  ifeq ($(KERNEL_BUILD), y)
  	# These are provided in external module based builds
  	# Need to explicitly define for Kernel-based builds
@@ -1259,9 +1259,13 @@ index be24e43f27e..3ed4f21158c 100644
  	WLAN_FW_API := $(WLAN_ROOT)/../fw-api/
 -	WLAN_PROFILE := default
 +	ifeq ($(CONFIG_CNSS_QCA6390),y)
-+		# Match the Android.mk single-chip build (qca_cld3_qca6390.ko)
++		# Match the Android.mk single-chip build (qca_cld3_qca6390.ko).
++		# Use the generic profile: default_defconfig picks up QCA6390 via
++		# CONFIG_CNSS_QCA6390=y, while the 2021 qca6390_defconfig is
++		# missing RX_DESC_DEBUG_CHECK/MIB_STATS guards and fails to build
++		# with the stock CONFIG_DEBUG_FS=n config.
 +		MODNAME := qca_cld3_qca6390
-+		WLAN_PROFILE := qca6390
++		WLAN_PROFILE := default
 +		DYNAMIC_SINGLE_CHIP := qca6390
 +	else
 +		MODNAME := wlan
@@ -1270,7 +1274,7 @@ index be24e43f27e..3ed4f21158c 100644
  endif
  
  WLAN_COMMON_ROOT ?= ../qca-wifi-host-cmn
-@@ -2258,7 +2265,7 @@ ccflags-y += $(INCS)
+@@ -2258,7 +2269,7 @@ ccflags-y += $(INCS)
  
  cppflags-y +=	-DANI_OS_TYPE_ANDROID=6 \
  		-Wall\
