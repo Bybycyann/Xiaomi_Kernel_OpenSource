@@ -14,9 +14,13 @@ ifeq ($(KERNEL_BUILD), y)
 	WLAN_COMMON_INC := $(WLAN_ROOT)/$(WLAN_COMMON_ROOT)
 	WLAN_FW_API := $(WLAN_ROOT)/../fw-api/
 	ifeq ($(CONFIG_CNSS_QCA6390),y)
-		# Match the Android.mk single-chip build (qca_cld3_qca6390.ko)
+		# Match the Android.mk single-chip build (qca_cld3_qca6390.ko).
+		# Use the generic profile: default_defconfig picks up QCA6390 via
+		# CONFIG_CNSS_QCA6390=y, while the 2021 qca6390_defconfig is
+		# missing RX_DESC_DEBUG_CHECK/MIB_STATS guards and fails to build
+		# with the stock CONFIG_DEBUG_FS=n config.
 		MODNAME := qca_cld3_qca6390
-		WLAN_PROFILE := qca6390
+		WLAN_PROFILE := default
 		DYNAMIC_SINGLE_CHIP := qca6390
 	else
 		MODNAME := wlan
