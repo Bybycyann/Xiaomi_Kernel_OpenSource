@@ -5009,6 +5009,19 @@ index 6ae2236305e..b4efae49256 100644
  	rcu_read_unlock();
  
  	if (!step)
+diff --git a/arch/arm64/kernel/hwconf_manager.c b/arch/arm64/kernel/hwconf_manager.c
+index 19c107e8e9a..d4b6bf907b1 100644
+--- a/arch/arm64/kernel/hwconf_manager.c
++++ b/arch/arm64/kernel/hwconf_manager.c
+@@ -211,7 +211,7 @@ static char *hw_item_print(hw_item *item, int ident, int *offset)
+ 	return print_buf;
+ }
+ 
+-static char *hw_item_dump()
++static char *hw_item_dump(void)
+ {
+ 	int offset = 0;
+ 	memset(print_buf, 0, PAGE_SIZE);
 diff --git a/arch/arm64/kernel/insn.c b/arch/arm64/kernel/insn.c
 index 3e6229e3010..cd37edbdedc 100644
 --- a/arch/arm64/kernel/insn.c
@@ -35949,6 +35962,19 @@ index a5ab774da4c..fb28fd2d6f1 100644
  	},
  	{ }
  };
+diff --git a/drivers/input/touchscreen/nt36523/nt36xxx.c b/drivers/input/touchscreen/nt36523/nt36xxx.c
+index 9dfa60e399e..a31215e2486 100644
+--- a/drivers/input/touchscreen/nt36523/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36523/nt36xxx.c
+@@ -2208,7 +2208,7 @@ static void nvt_pen_charge_state_change_work(struct work_struct *work)
+ 	disable_pen_input_device(ts->pen_is_charge);
+ }
+ 
+-static void nvt_set_gesture_mode()
++static void nvt_set_gesture_mode(void)
+ {
+ 	NVT_LOG("%s double click wakeup", ts->db_wakeup ? "ENABLE" : "DISABLE");
+ 	if (ts->ic_state <= NVT_IC_SUSPEND_OUT && ts->ic_state != NVT_IC_INIT ) {
 diff --git a/drivers/input/touchscreen/raydium_i2c_ts.c b/drivers/input/touchscreen/raydium_i2c_ts.c
 index c89853a36f9..05c1054330b 100644
 --- a/drivers/input/touchscreen/raydium_i2c_ts.c
@@ -35984,6 +36010,41 @@ index c89853a36f9..05c1054330b 100644
  }
  
  static int raydium_i2c_check_path(struct i2c_client *client)
+diff --git a/drivers/input/touchscreen/st/fts_lib/ftsIO.c b/drivers/input/touchscreen/st/fts_lib/ftsIO.c
+index d45b54fc84c..47fb5fe84ad 100644
+--- a/drivers/input/touchscreen/st/fts_lib/ftsIO.c
++++ b/drivers/input/touchscreen/st/fts_lib/ftsIO.c
+@@ -82,7 +82,7 @@ int openChannel(struct i2c_client *clt)
+ 	return OK;
+ }
+ 
+-struct device *getDev()
++struct device *getDev(void)
+ {
+ 	if (client != NULL)
+ 		return &(client->dev);
+@@ -90,7 +90,7 @@ struct device *getDev()
+ 		return NULL;
+ }
+ 
+-struct i2c_client *getClient()
++struct i2c_client *getClient(void)
+ {
+ 	if (client != NULL)
+ 		return client;
+diff --git a/drivers/input/touchscreen/st/fts_lib/ftsTime.c b/drivers/input/touchscreen/st/fts_lib/ftsTime.c
+index 07d1bf5dba8..6d21fc85705 100644
+--- a/drivers/input/touchscreen/st/fts_lib/ftsTime.c
++++ b/drivers/input/touchscreen/st/fts_lib/ftsTime.c
+@@ -92,7 +92,7 @@ int elapsedNanosecond(struct StopWatch *w)
+ 	return result;
+ }
+ 
+-char *timestamp()
++char *timestamp(void)
+ {
+ 	char *result = NULL;
+ 
 diff --git a/drivers/input/touchscreen/stmfts.c b/drivers/input/touchscreen/stmfts.c
 index b6f95f20f92..cd8805d71d9 100644
 --- a/drivers/input/touchscreen/stmfts.c
@@ -36009,6 +36070,25 @@ index 48304e26f98..d939c179851 100644
  	{USB_DEVICE(0x595a, 0x0001), .driver_info = DEVTYPE_IRTOUCH},
  	{USB_DEVICE(0x6615, 0x0001), .driver_info = DEVTYPE_IRTOUCH},
  	{USB_DEVICE(0x6615, 0x0012), .driver_info = DEVTYPE_IRTOUCH_HIRES},
+diff --git a/drivers/input/touchscreen/xiaomi/xiaomi_touch.c b/drivers/input/touchscreen/xiaomi/xiaomi_touch.c
+index 6252f517063..6c11e701773 100644
+--- a/drivers/input/touchscreen/xiaomi/xiaomi_touch.c
++++ b/drivers/input/touchscreen/xiaomi/xiaomi_touch.c
+@@ -147,12 +147,12 @@ struct xiaomi_touch *xiaomi_touch_dev_get(int minor)
+ 		return NULL;
+ }
+ 
+-struct class *get_xiaomi_touch_class()
++struct class *get_xiaomi_touch_class(void)
+ {
+ 	return xiaomi_touch_dev.class;
+ }
+ 
+-struct device *get_xiaomi_touch_dev()
++struct device *get_xiaomi_touch_dev(void)
+ {
+ 	return xiaomi_touch_dev.dev;
+ }
 diff --git a/drivers/iommu/amd_iommu.c b/drivers/iommu/amd_iommu.c
 index 0783f44e9af..d0cbe910ee9 100644
 --- a/drivers/iommu/amd_iommu.c
