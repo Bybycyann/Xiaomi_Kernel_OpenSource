@@ -45,7 +45,13 @@ def main():
     shutil.rmtree(dst, ignore_errors=True)
     os.makedirs(dst)
     staged = {}
-    for path in sorted(glob.glob(os.path.join(src, "**", "*.ko"), recursive=True)):
+    ko_paths = []
+    for root, dirs, files in os.walk(src, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for name in files:
+            if name.endswith(".ko"):
+                ko_paths.append(os.path.join(root, name))
+    for path in sorted(ko_paths):
         base = os.path.basename(path)
         name = mapping.get(base, base)
         if name in staged:
