@@ -64575,6 +64575,18 @@ index ac13b99bd9c..aca983f34f5 100644
  	if (ret < 0)
  		return ret;
  
+diff --git a/drivers/staging/kperfevents/Kconfig b/drivers/staging/kperfevents/Kconfig
+new file mode 100644
+index 00000000000..e69de29bb2d
+diff --git a/drivers/staging/kperfevents/Makefile b/drivers/staging/kperfevents/Makefile
+new file mode 100644
+index 00000000000..e69de29bb2d
+diff --git a/drivers/staging/ktrace/Kconfig b/drivers/staging/ktrace/Kconfig
+new file mode 100644
+index 00000000000..e69de29bb2d
+diff --git a/drivers/staging/ktrace/Makefile b/drivers/staging/ktrace/Makefile
+new file mode 100644
+index 00000000000..e69de29bb2d
 diff --git a/drivers/staging/media/imx/imx-media-capture.c b/drivers/staging/media/imx/imx-media-capture.c
 index 256039ce561..81a3370551d 100644
 --- a/drivers/staging/media/imx/imx-media-capture.c
@@ -64588,6 +64600,12 @@ index 256039ce561..81a3370551d 100644
  	if (ret) {
  		v4l2_err(sd, "failed to get src_sd format\n");
  		goto unreg;
+diff --git a/drivers/staging/misysinfofreader/Kconfig b/drivers/staging/misysinfofreader/Kconfig
+new file mode 100644
+index 00000000000..e69de29bb2d
+diff --git a/drivers/staging/misysinfofreader/Makefile b/drivers/staging/misysinfofreader/Makefile
+new file mode 100644
+index 00000000000..e69de29bb2d
 diff --git a/drivers/staging/most/core.c b/drivers/staging/most/core.c
 index 25a077f4ea9..08f60ce6293 100644
 --- a/drivers/staging/most/core.c
@@ -64844,6 +64862,12 @@ index 2c65af319a6..6c6bf03ac38 100644
  		memcpy((pmlmeinfo->FW_sta_info[cam_idx].SupportedRates + supportRateNum), pIE->data, ie_len);
  
  	return _SUCCESS;
+diff --git a/drivers/staging/rtmm/Kconfig b/drivers/staging/rtmm/Kconfig
+new file mode 100644
+index 00000000000..e69de29bb2d
+diff --git a/drivers/staging/rtmm/Makefile b/drivers/staging/rtmm/Makefile
+new file mode 100644
+index 00000000000..e69de29bb2d
 diff --git a/drivers/staging/sm750fb/sm750.c b/drivers/staging/sm750fb/sm750.c
 index 846d7d24399..3972e215128 100644
 --- a/drivers/staging/sm750fb/sm750.c
@@ -87941,6 +87965,37 @@ index 082d1d2a521..dc9a2eecc8b 100644
  #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
  
  #endif /* _LINUX_KHUGEPAGED_H */
+diff --git a/include/linux/kperfevents.h b/include/linux/kperfevents.h
+new file mode 100644
+index 00000000000..31bdd48d691
+--- /dev/null
++++ b/include/linux/kperfevents.h
+@@ -0,0 +1,25 @@
++#ifndef _LINUX_KPERFEVENTS_H
++#define _LINUX_KPERFEVENTS_H
++
++#include <linux/types.h>
++#include <linux/jiffies.h>
++#include <linux/ktime.h>
++
++static __always_inline bool is_kperfevents_on(void)
++{
++	return false;
++}
++
++static __always_inline bool is_above_kperfevents_threshold_millis(
++		u64 delta_millis)
++{
++	return false;
++}
++
++static __always_inline bool is_above_kperfevents_threshold_nanos(
++		u64 delta_nanos)
++{
++	return false;
++}
++
++#endif /*_LINUX_KPERFEVENTS_H*/
 diff --git a/include/linux/kprobes.h b/include/linux/kprobes.h
 index 9adb92ad24d..9f22652d69b 100644
 --- a/include/linux/kprobes.h
@@ -87956,6 +88011,16 @@ index 9adb92ad24d..9f22652d69b 100644
  kprobe_opcode_t *kprobe_lookup_name(const char *name, unsigned int offset);
  int register_kprobe(struct kprobe *p);
  void unregister_kprobe(struct kprobe *p);
+diff --git a/include/linux/ktrace.h b/include/linux/ktrace.h
+new file mode 100644
+index 00000000000..aefb67a2a8f
+--- /dev/null
++++ b/include/linux/ktrace.h
+@@ -0,0 +1,4 @@
++#ifndef __KTRACE_H__
++#define __KTRACE_H__
++
++#endif
 diff --git a/include/linux/kvm_host.h b/include/linux/kvm_host.h
 index 0f99ecc01bc..a0de4c7dc9d 100644
 --- a/include/linux/kvm_host.h
@@ -88144,6 +88209,19 @@ index 01d6ba6d864..60d424c92d3 100644
  		(1UL << (ilog2((n) - 1) + 1))	\
  				   ) :		\
  	__roundup_pow_of_two(n)			\
+diff --git a/include/linux/misysinfofreader.h b/include/linux/misysinfofreader.h
+new file mode 100644
+index 00000000000..297b290f452
+--- /dev/null
++++ b/include/linux/misysinfofreader.h
+@@ -0,0 +1,7 @@
++#ifndef __MISYSINFOFREADER_H__
++#define __MISYSINFOFREADER_H__
++
++static __always_inline void update_misysinfo_jiffies(void) {}
++static __always_inline void misysinfo_update_slowpath(u64 time_stamp_ns, u64 time_ns) {}
++
++#endif /*__MISYSINFOFREADER_H__*/
 diff --git a/include/linux/mlx5/driver.h b/include/linux/mlx5/driver.h
 index ae64fced188..dc89a964c1f 100644
 --- a/include/linux/mlx5/driver.h
@@ -89203,6 +89281,38 @@ index 012cfeeaa15..04e4ee93cef 100644
 -}
 -
  #endif /* _LINUX_RANDOM_H */
+diff --git a/include/linux/rtmm.h b/include/linux/rtmm.h
+new file mode 100644
+index 00000000000..36b05698c01
+--- /dev/null
++++ b/include/linux/rtmm.h
+@@ -0,0 +1,26 @@
++#ifndef __RTMM_H__
++#define __RTMM_H__
++
++enum {
++	RTMM_POOL_THREADINFO = 0,
++	RTMM_POOL_PGD,
++	RTMM_POOL_KMALLOC_ORDER2,
++	RTMM_POOL_NR
++};
++
++#define KMALLOC_POOL_ORDER2 2
++static inline bool rtmm_pool(const char *name)
++{
++	return false;
++}
++
++static inline bool rtmm_reclaim(const char *name)
++{
++	return false;
++}
++
++static inline int rtmm_reclaim_swappiness(void)
++{
++	return 60;
++}
++#endif
 diff --git a/include/linux/sched.h b/include/linux/sched.h
 index 29f421763f5..165d6934b8d 100644
 --- a/include/linux/sched.h
