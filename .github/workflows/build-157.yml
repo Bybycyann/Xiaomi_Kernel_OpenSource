@@ -12,7 +12,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Apply v4.19.157 merge patch
-        run: git apply --whitespace=nowarn ci/build-157.patch
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/build-157.patch 2>&1 | tee build.log
+      - name: Fetch MiCode vendor sources
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/vendor && cd /tmp/vendor
+          curl -sSLo audio.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_audio-kernel/tar.gz/6b1bbe1d6f8ca88309608a066ce9d5f8b8f2766e
+          curl -sSLo wlan.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_wlan/tar.gz/8eaec37b5262449f505aa922b7bc87d3eea48f0e
+          curl -sSLo data.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_data-kernel/tar.gz/96d7597570b2f54d6f3fc6c5064ce3eb2fb59b14
+          mkdir -p audio data wlan-root
+          tar xzf audio.tar.gz --strip-components=1 -C audio
+          tar xzf data.tar.gz --strip-components=1 -C data
+          tar xzf wlan.tar.gz --strip-components=1 -C wlan-root
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p techpack/audio techpack/data
+          cp -a /tmp/vendor/audio/. techpack/audio/
+          cp -a /tmp/vendor/data/. techpack/data/
+          for d in fw-api qca-wifi-host-cmn qcacld-3.0 utils; do
+            rm -rf "drivers/staging/$d"
+            cp -a "/tmp/vendor/wlan-root/$d" "drivers/staging/$d"
+          done
+      - name: Apply vendor Kbuild wiring
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/vendor-wiring.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           sudo apt-get update -qq
@@ -22,7 +47,7 @@ jobs:
           aarch64-linux-gnu-gcc-12 --version | head -1
           gcc-12 --version | head -1
           aarch64-linux-gnu-ld --version | head -1
-      - name: Build Image
+      - name: Build Image and modules
         run: |
           set -o pipefail
           MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
@@ -32,22 +57,26 @@ jobs:
             echo "== disable RELOCATABLE/RANDOMIZE_BASE (binutils relocation limit)"; scripts/config --file out/.config -d RELOCATABLE -d RANDOMIZE_BASE
             make $MAKE_OPTS olddefconfig
             grep -E 'CONFIG_RELOCATABLE|CONFIG_RANDOMIZE_BASE' out/.config
+            echo "== vendor config symbols"; grep -E 'CONFIG_QCA_CLD_WLAN|CONFIG_RMNET_PERF|CONFIG_RMNET_SHS' out/.config
             echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
             echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
-          } 2>&1 | tee build.log
+            echo "== modules"; make $MAKE_OPTS -j"$(nproc)" modules
+            echo "== built modules"; find out -name '*.ko' | sort
+            echo "== module count"; find out -name '*.ko' | wc -l
+          } 2>&1 | tee -a build.log
       - name: Upload Image
         uses: actions/upload-artifact@v4
         with:
           name: Image-4.19.157
           path: out/arch/arm64/boot/Image
           if-no-files-found: error
-      - name: Save build log on failure
-        if: failure()
+      - name: Save build log
+        if: always()
         run: |
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          cp build.log failure.log
-          git add -f failure.log
-          git commit -m "ci: failure log for run ${GITHUB_RUN_ID}"
+          test -f build.log
+          git add -f build.log
+          git commit -m "ci: build log for run ${GITHUB_RUN_ID}"
           git push --force origin HEAD:refs/heads/ci-log

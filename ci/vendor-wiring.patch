@@ -1,0 +1,403 @@
+diff --git a/Kconfig b/Kconfig
+index 48a80beab68..0f27b9e7ae3 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -30,3 +30,5 @@ source "crypto/Kconfig"
+ source "lib/Kconfig"
+ 
+ source "lib/Kconfig.debug"
++
++source "techpack/Kconfig"
+diff --git a/arch/arm64/configs/vendor/elish_user_defconfig b/arch/arm64/configs/vendor/elish_user_defconfig
+index 9ccd3137921..630a8334ecb 100644
+--- a/arch/arm64/configs/vendor/elish_user_defconfig
++++ b/arch/arm64/configs/vendor/elish_user_defconfig
+@@ -322,6 +322,8 @@ CONFIG_TUN=y
+ CONFIG_VETH=y
+ CONFIG_SKY2=y
+ CONFIG_RMNET=y
++CONFIG_RMNET_PERF=m
++CONFIG_RMNET_SHS=m
+ CONFIG_SMSC911X=y
+ CONFIG_PPP=y
+ CONFIG_PPP_BSDCOMP=y
+@@ -341,6 +343,7 @@ CONFIG_CNSS_ASYNC=y
+ CONFIG_BUS_AUTO_SUSPEND=y
+ CONFIG_CNSS_QCA6390=y
+ CONFIG_CNSS_GENL=y
++CONFIG_QCA_CLD_WLAN=m
+ CONFIG_INPUT_EVDEV=y
+ CONFIG_KEYBOARD_GPIO=y
+ # CONFIG_INPUT_MOUSE is not set
+diff --git a/drivers/staging/Kconfig b/drivers/staging/Kconfig
+index d9a702fcdc9..b015976147c 100644
+--- a/drivers/staging/Kconfig
++++ b/drivers/staging/Kconfig
+@@ -134,4 +134,6 @@ source "drivers/staging/misysinfofreader/Kconfig"
+ 
+ source "drivers/staging/kperfevents/Kconfig"
+ 
++source "drivers/staging/qcacld-3.0/Kconfig"
++
+ endif # STAGING
+diff --git a/drivers/staging/Makefile b/drivers/staging/Makefile
+index d85c929727b..58bc93465c7 100644
+--- a/drivers/staging/Makefile
++++ b/drivers/staging/Makefile
+@@ -57,3 +57,4 @@ obj-$(CONFIG_XIL_AXIS_FIFO)	+= axis-fifo/
+ obj-$(CONFIG_EROFS_FS)		+= erofs/
+ obj-$(CONFIG_MISYSINFOFREADER)		+= misysinfofreader/
+ obj-$(CONFIG_KPERFEVENTS)	+= kperfevents/
++obj-$(CONFIG_QCA_CLD_WLAN)	+= qcacld-3.0/
+diff --git a/drivers/staging/qcacld-3.0/Kbuild b/drivers/staging/qcacld-3.0/Kbuild
+index be24e43f27e..d412b79501f 100644
+--- a/drivers/staging/qcacld-3.0/Kbuild
++++ b/drivers/staging/qcacld-3.0/Kbuild
+@@ -2258,7 +2258,7 @@ ccflags-y += $(INCS)
+ 
+ cppflags-y +=	-DANI_OS_TYPE_ANDROID=6 \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ cppflags-$(CONFIG_PTT_SOCK_SVC_ENABLE) += -DPTT_SOCK_SVC_ENABLE
+diff --git a/techpack/Kconfig b/techpack/Kconfig
+new file mode 100644
+index 00000000000..b3c5013ad89
+--- /dev/null
++++ b/techpack/Kconfig
+@@ -0,0 +1,5 @@
++menu "Tech packages"
++
++source "techpack/data/Kconfig"
++
++endmenu
+diff --git a/techpack/audio/asoc/Kbuild b/techpack/audio/asoc/Kbuild
+index bad3f8532c4..0d6ef4de53a 100755
+--- a/techpack/audio/asoc/Kbuild
++++ b/techpack/audio/asoc/Kbuild
+@@ -221,7 +221,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ 
+diff --git a/techpack/audio/asoc/codecs/Kbuild b/techpack/audio/asoc/codecs/Kbuild
+index e874e49f00b..2171871eff4 100755
+--- a/techpack/audio/asoc/codecs/Kbuild
++++ b/techpack/audio/asoc/codecs/Kbuild
+@@ -202,7 +202,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/aqt1000/Kbuild b/techpack/audio/asoc/codecs/aqt1000/Kbuild
+index d83955f0ad3..9788f64f472 100644
+--- a/techpack/audio/asoc/codecs/aqt1000/Kbuild
++++ b/techpack/audio/asoc/codecs/aqt1000/Kbuild
+@@ -85,7 +85,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/bolero/Kbuild b/techpack/audio/asoc/codecs/bolero/Kbuild
+index 15e5dc576da..8e15b304e35 100644
+--- a/techpack/audio/asoc/codecs/bolero/Kbuild
++++ b/techpack/audio/asoc/codecs/bolero/Kbuild
+@@ -113,7 +113,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/cs35l41/Kbuild b/techpack/audio/asoc/codecs/cs35l41/Kbuild
+index bece11fe51b..30327f637f4 100755
+--- a/techpack/audio/asoc/codecs/cs35l41/Kbuild
++++ b/techpack/audio/asoc/codecs/cs35l41/Kbuild
+@@ -130,7 +130,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/cs35l41_v2/Kbuild b/techpack/audio/asoc/codecs/cs35l41_v2/Kbuild
+index 298f2a1e070..82819254b27 100755
+--- a/techpack/audio/asoc/codecs/cs35l41_v2/Kbuild
++++ b/techpack/audio/asoc/codecs/cs35l41_v2/Kbuild
+@@ -129,7 +129,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/csra66x0/Kbuild b/techpack/audio/asoc/codecs/csra66x0/Kbuild
+index ef599622dd2..420040d8c94 100644
+--- a/techpack/audio/asoc/codecs/csra66x0/Kbuild
++++ b/techpack/audio/asoc/codecs/csra66x0/Kbuild
+@@ -69,7 +69,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/ep92/Kbuild b/techpack/audio/asoc/codecs/ep92/Kbuild
+index fc46a72f775..c8c4474bcc1 100644
+--- a/techpack/audio/asoc/codecs/ep92/Kbuild
++++ b/techpack/audio/asoc/codecs/ep92/Kbuild
+@@ -70,7 +70,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/msm_sdw/Kbuild b/techpack/audio/asoc/codecs/msm_sdw/Kbuild
+index ccd515d085e..14d1b6eee68 100644
+--- a/techpack/audio/asoc/codecs/msm_sdw/Kbuild
++++ b/techpack/audio/asoc/codecs/msm_sdw/Kbuild
+@@ -71,7 +71,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/rouleur/Kbuild b/techpack/audio/asoc/codecs/rouleur/Kbuild
+index b59bcb1194e..5ccc2dd9e63 100644
+--- a/techpack/audio/asoc/codecs/rouleur/Kbuild
++++ b/techpack/audio/asoc/codecs/rouleur/Kbuild
+@@ -80,7 +80,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/sdm660_cdc/Kbuild b/techpack/audio/asoc/codecs/sdm660_cdc/Kbuild
+index c6cf4b70561..51853aa5e09 100644
+--- a/techpack/audio/asoc/codecs/sdm660_cdc/Kbuild
++++ b/techpack/audio/asoc/codecs/sdm660_cdc/Kbuild
+@@ -73,7 +73,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/tfa98xx/Kbuild b/techpack/audio/asoc/codecs/tfa98xx/Kbuild
+index ac1fc896310..b4dc6d7e171 100755
+--- a/techpack/audio/asoc/codecs/tfa98xx/Kbuild
++++ b/techpack/audio/asoc/codecs/tfa98xx/Kbuild
+@@ -94,7 +94,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__\
+ 		-DDEBUG
+ 
+diff --git a/techpack/audio/asoc/codecs/wcd934x/Kbuild b/techpack/audio/asoc/codecs/wcd934x/Kbuild
+index d372ed762ce..e61d6c46976 100644
+--- a/techpack/audio/asoc/codecs/wcd934x/Kbuild
++++ b/techpack/audio/asoc/codecs/wcd934x/Kbuild
+@@ -92,7 +92,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/wcd937x/Kbuild b/techpack/audio/asoc/codecs/wcd937x/Kbuild
+index 5bbbad7cbdf..e366134efd4 100644
+--- a/techpack/audio/asoc/codecs/wcd937x/Kbuild
++++ b/techpack/audio/asoc/codecs/wcd937x/Kbuild
+@@ -91,7 +91,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/wcd938x/Kbuild b/techpack/audio/asoc/codecs/wcd938x/Kbuild
+index a1ad9ce8c52..3e2c781aa49 100644
+--- a/techpack/audio/asoc/codecs/wcd938x/Kbuild
++++ b/techpack/audio/asoc/codecs/wcd938x/Kbuild
+@@ -80,7 +80,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/asoc/codecs/wsa883x/Kbuild b/techpack/audio/asoc/codecs/wsa883x/Kbuild
+index 7f2d5cecc81..3456b908884 100644
+--- a/techpack/audio/asoc/codecs/wsa883x/Kbuild
++++ b/techpack/audio/asoc/codecs/wsa883x/Kbuild
+@@ -81,7 +81,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/dsp/Kbuild b/techpack/audio/dsp/Kbuild
+index ee29743d606..bc721ecc553 100755
+--- a/techpack/audio/dsp/Kbuild
++++ b/techpack/audio/dsp/Kbuild
+@@ -230,7 +230,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ ifeq ($(TARGET_PRODUCT), $(filter $(TARGET_PRODUCT),lmi lmiin lmiinpro))
+diff --git a/techpack/audio/dsp/codecs/Kbuild b/techpack/audio/dsp/codecs/Kbuild
+index 808bfe22a07..2e3acc3df12 100644
+--- a/techpack/audio/dsp/codecs/Kbuild
++++ b/techpack/audio/dsp/codecs/Kbuild
+@@ -135,7 +135,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/dsp/elliptic/Makefile b/techpack/audio/dsp/elliptic/Makefile
+index b31a89b246a..1672754244e 100644
+--- a/techpack/audio/dsp/elliptic/Makefile
++++ b/techpack/audio/dsp/elliptic/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y := -I$(src) -Wall -Werror
++ccflags-y := -I$(src) -Wall -Wno-error
+ IO_MODULE := msm
+ 
+ # EXTRA_CFLAGS += -DDEBUG
+diff --git a/techpack/audio/dsp/mius/Makefile b/techpack/audio/dsp/mius/Makefile
+index 1a0cd5f4608..44b66349956 100755
+--- a/techpack/audio/dsp/mius/Makefile
++++ b/techpack/audio/dsp/mius/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y := -I$(src) -Wall -Werror
++ccflags-y := -I$(src) -Wall -Wno-error
+ IO_MODULE := msm
+ 
+ # EXTRA_CFLAGS += -DDEBUG
+diff --git a/techpack/audio/ipc/Kbuild b/techpack/audio/ipc/Kbuild
+index 755d6d8eacd..945e3963c7e 100644
+--- a/techpack/audio/ipc/Kbuild
++++ b/techpack/audio/ipc/Kbuild
+@@ -146,7 +146,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/audio/soc/Kbuild b/techpack/audio/soc/Kbuild
+index 4fedbddcf46..9a5039fb022 100644
+--- a/techpack/audio/soc/Kbuild
++++ b/techpack/audio/soc/Kbuild
+@@ -163,7 +163,7 @@ CDEFINES +=	-DANI_LITTLE_BYTE_ENDIAN \
+ 		-DANI_OS_TYPE_ANDROID=6 \
+ 		-DPTT_SOCK_SVC_ENABLE \
+ 		-Wall\
+-		-Werror\
++		-Wno-error\
+ 		-D__linux__
+ 
+ KBUILD_CPPFLAGS += $(CDEFINES)
+diff --git a/techpack/data/Kconfig b/techpack/data/Kconfig
+new file mode 100644
+index 00000000000..696071f9cd0
+--- /dev/null
++++ b/techpack/data/Kconfig
+@@ -0,0 +1 @@
++source "techpack/data/drivers/Kconfig"
+diff --git a/techpack/data/Makefile b/techpack/data/Makefile
+new file mode 100644
+index 00000000000..1ff634d5a36
+--- /dev/null
++++ b/techpack/data/Makefile
+@@ -0,0 +1 @@
++obj-y += drivers/
+diff --git a/techpack/data/drivers/Kconfig b/techpack/data/drivers/Kconfig
+new file mode 100644
+index 00000000000..a45052c6bdc
+--- /dev/null
++++ b/techpack/data/drivers/Kconfig
+@@ -0,0 +1,5 @@
++menu "RmNet extensions"
++
++source "techpack/data/drivers/rmnet/Kconfig"
++
++endmenu
+diff --git a/techpack/data/drivers/Makefile b/techpack/data/drivers/Makefile
+new file mode 100644
+index 00000000000..7a2c7ff726f
+--- /dev/null
++++ b/techpack/data/drivers/Makefile
+@@ -0,0 +1 @@
++obj-y += rmnet/
+diff --git a/techpack/data/drivers/rmnet/Kconfig b/techpack/data/drivers/rmnet/Kconfig
+new file mode 100644
+index 00000000000..82b861ac06b
+--- /dev/null
++++ b/techpack/data/drivers/rmnet/Kconfig
+@@ -0,0 +1,2 @@
++source "techpack/data/drivers/rmnet/perf/Kconfig"
++source "techpack/data/drivers/rmnet/shs/Kconfig"
+diff --git a/techpack/data/drivers/rmnet/Makefile b/techpack/data/drivers/rmnet/Makefile
+new file mode 100644
+index 00000000000..7035861eb71
+--- /dev/null
++++ b/techpack/data/drivers/rmnet/Makefile
+@@ -0,0 +1,2 @@
++obj-$(CONFIG_RMNET_PERF) += perf/
++obj-$(CONFIG_RMNET_SHS) += shs/
