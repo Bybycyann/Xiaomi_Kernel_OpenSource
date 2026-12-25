@@ -3,7 +3,7 @@ on:
   push:
     branches: [ci/build-157]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -24,14 +24,27 @@ jobs:
           aarch64-linux-gnu-ld --version | head -1
       - name: Build Image
         run: |
+          set -o pipefail
           MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
-          make $MAKE_OPTS vendor/elish_user_defconfig
-          make $MAKE_OPTS olddefconfig
-          make $MAKE_OPTS kernelrelease
-          make $MAKE_OPTS -j"$(nproc)" Image
+          {
+            echo "== defconfig"; make $MAKE_OPTS vendor/elish_user_defconfig
+            echo "== olddefconfig"; make $MAKE_OPTS olddefconfig
+            echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
+            echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
+          } 2>&1 | tee build.log
       - name: Upload Image
         uses: actions/upload-artifact@v4
         with:
           name: Image-4.19.157
           path: out/arch/arm64/boot/Image
           if-no-files-found: error
+      - name: Save build log on failure
+        if: failure()
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp build.log failure.log
+          git add -f failure.log
+          git commit -m "ci: failure log for run ${GITHUB_RUN_ID}"
+          git push --force origin HEAD:refs/heads/ci-log
