@@ -292,6 +292,8 @@ void fscrypt_generate_iv(union fscrypt_iv *iv, u64 lblk_num,
 			 const struct fscrypt_info *ci);
 
 /* fname.c */
+extern const struct dentry_operations fscrypt_d_ops;
+
 extern int fscrypt_fname_encrypt(const struct inode *inode,
 				 const struct qstr *iname,
 				 u8 *out, unsigned int olen);
