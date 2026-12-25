@@ -59,11 +59,9 @@ LINUXINCLUDE    += \
 endif
 obj-y += soc/
 obj-y += dsp/
-obj-y += dsp/elliptic
-#for mius start
-ifeq ($(CONFIG_US_PROXIMITY), y)
-obj-y += dsp/mius
-endif
-#for mius end
+# NOTE: dsp/elliptic (and dsp/mius when CONFIG_US_PROXIMITY=y) are already
+# compiled into q6_dlkm via dsp/Kbuild. The vendor Makefile additionally lists
+# them as obj-y here without a trailing slash, which makes in-tree kbuild
+# treat them as flat object files (ar: file format not recognized).
 obj-y += ipc/
 obj-y += asoc/
