@@ -1,3 +1,16 @@
+diff --git a/.gitignore b/.gitignore
+index 65fa3d570a5..e518711e86e 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -136,8 +136,6 @@ all.config
+ # fetched Android config fragments
+ kernel/configs/android-*.cfg
+ 
+-# vendor device tree directories
+-arch/arm64/boot/dts/vendor/
+ 
+ # Tech package directories
+ #techpack/
 diff --git a/Kconfig b/Kconfig
 index 48a80beab68..0f27b9e7ae3 100644
 --- a/Kconfig

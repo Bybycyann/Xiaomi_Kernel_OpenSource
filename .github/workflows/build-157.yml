@@ -22,10 +22,12 @@ jobs:
           curl -sSLo audio.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_audio-kernel/tar.gz/6b1bbe1d6f8ca88309608a066ce9d5f8b8f2766e
           curl -sSLo wlan.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_wlan/tar.gz/8eaec37b5262449f505aa922b7bc87d3eea48f0e
           curl -sSLo data.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_data-kernel/tar.gz/96d7597570b2f54d6f3fc6c5064ce3eb2fb59b14
-          mkdir -p audio data wlan-root
+          curl -sSLo dt.tar.gz https://codeload.github.com/MiCode/kernel_devicetree/tar.gz/43b11af42a275b9415634f4d196579938820896d
+          mkdir -p audio data wlan-root dt
           tar xzf audio.tar.gz --strip-components=1 -C audio
           tar xzf data.tar.gz --strip-components=1 -C data
           tar xzf wlan.tar.gz --strip-components=1 -C wlan-root
+          tar xzf dt.tar.gz --strip-components=1 -C dt
           cd "$GITHUB_WORKSPACE"
           mkdir -p techpack/audio techpack/data
           cp -a /tmp/vendor/audio/. techpack/audio/
@@ -34,6 +36,9 @@ jobs:
             rm -rf "drivers/staging/$d"
             cp -a "/tmp/vendor/wlan-root/$d" "drivers/staging/$d"
           done
+          rm -rf arch/arm64/boot/dts/vendor
+          mkdir -p arch/arm64/boot/dts/vendor
+          cp -a /tmp/vendor/dt/. arch/arm64/boot/dts/vendor/
       - name: Apply vendor Kbuild wiring
         run: |
           set -o pipefail
@@ -64,11 +69,36 @@ jobs:
             echo "== built modules"; find out -name '*.ko' | sort
             echo "== module count"; find out -name '*.ko' | wc -l
           } 2>&1 | tee -a build.log
+      - name: Build elish device tree overlay
+        run: |
+          set -o pipefail
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
+          {
+            echo "== enable DT overlay compilation"
+            scripts/config --file out/.config -e BUILD_ARM64_DT_OVERLAY
+            make $MAKE_OPTS olddefconfig
+            grep -E 'CONFIG_BUILD_ARM64_DT_OVERLAY|CONFIG_ARCH_KONA' out/.config
+            echo "== dtbs: elish-sm8250-overlay.dtbo only"
+            # Upstream qcom/Makefile lists other boards whose camera dtsi files
+            # are not part of kernel_devicetree; restrict the dtbs target to
+            # the elish overlay and point its base-dtb dependency at Makefile
+            # (only used for the TARGET_OVERLAY config, not built here).
+            make $MAKE_OPTS -j"$(nproc)" dtbs \
+              dtbo-y=elish-sm8250-overlay.dtbo \
+              elish-sm8250-overlay.dtbo-base=Makefile
+            echo "== elish dtbo"; ls -l out/arch/arm64/boot/dts/vendor/qcom/elish-sm8250-overlay.dtbo
+          } 2>&1 | tee -a build.log
       - name: Upload Image
         uses: actions/upload-artifact@v4
         with:
           name: Image-4.19.157
           path: out/arch/arm64/boot/Image
+          if-no-files-found: error
+      - name: Upload elish dtbo
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-dtbo-4.19.157
+          path: out/arch/arm64/boot/dts/vendor/qcom/elish-sm8250-overlay.dtbo
           if-no-files-found: error
       - name: Save build log
         if: always()
