@@ -62,12 +62,21 @@ jobs:
             echo "== disable RELOCATABLE/RANDOMIZE_BASE (binutils relocation limit)"; scripts/config --file out/.config -d RELOCATABLE -d RANDOMIZE_BASE
             make $MAKE_OPTS olddefconfig
             grep -E 'CONFIG_RELOCATABLE|CONFIG_RANDOMIZE_BASE' out/.config
-            echo "== vendor config symbols"; grep -E 'CONFIG_QCA_CLD_WLAN|CONFIG_RMNET_PERF|CONFIG_RMNET_SHS' out/.config
+            echo "== vendor config symbols"; grep -E 'CONFIG_QCA_CLD_WLAN|CONFIG_RMNET_PERF|CONFIG_RMNET_SHS|CONFIG_EXFAT_FS|CONFIG_FINGERPRINT_FPC|CONFIG_SLA_STAIC_COLLECT|CONFIG_CNSS_QCA6390|CONFIG_FINGERPRINT_GOODIX_TA' out/.config
             echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
             echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
             echo "== modules"; make $MAKE_OPTS -j"$(nproc)" modules
             echo "== built modules"; find out -name '*.ko' | sort
             echo "== module count"; find out -name '*.ko' | wc -l
+          } 2>&1 | tee -a build.log
+      - name: Stage modules with stock filenames
+        run: |
+          set -o pipefail
+          {
+            echo "== stage modules"
+            python3 ci/stage_modules.py out out-modules ci/expected-modules.txt
+            echo "== staged modules"
+            find out-modules -name '*.ko' | sort
           } 2>&1 | tee -a build.log
       - name: Build elish device tree overlay
         run: |
@@ -99,6 +108,12 @@ jobs:
         with:
           name: elish-dtbo-4.19.157
           path: out/arch/arm64/boot/dts/vendor/qcom/elish-sm8250-overlay.dtbo
+          if-no-files-found: error
+      - name: Upload modules
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-modules-4.19.157
+          path: out-modules/*.ko
           if-no-files-found: error
       - name: Save build log
         if: always()
