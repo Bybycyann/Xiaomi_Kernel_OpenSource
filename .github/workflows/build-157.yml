@@ -1,0 +1,37 @@
+name: build-157
+on:
+  push:
+    branches: [ci/build-157]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply v4.19.157 merge patch
+        run: git apply --whitespace=nowarn ci/build-157.patch
+      - name: Install cross toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
+      - name: Show toolchain
+        run: |
+          aarch64-linux-gnu-gcc-12 --version | head -1
+          gcc-12 --version | head -1
+          aarch64-linux-gnu-ld --version | head -1
+      - name: Build Image
+        run: |
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
+          make $MAKE_OPTS vendor/elish_user_defconfig
+          make $MAKE_OPTS olddefconfig
+          make $MAKE_OPTS kernelrelease
+          make $MAKE_OPTS -j"$(nproc)" Image
+      - name: Upload Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: Image-4.19.157
+          path: out/arch/arm64/boot/Image
+          if-no-files-found: error
