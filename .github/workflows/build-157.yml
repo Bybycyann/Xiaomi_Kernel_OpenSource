@@ -43,6 +43,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/vendor-wiring.patch 2>&1 | tee -a build.log
+      - name: Apply Step 6 config fragments
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-config.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           sudo apt-get update -qq
@@ -58,11 +62,13 @@ jobs:
           MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
           {
             echo "== defconfig"; make $MAKE_OPTS vendor/elish_user_defconfig
+            echo "== merge config fragments"; scripts/kconfig/merge_config.sh -m -O out \
+              arch/arm64/configs/vendor/elish_user_defconfig \
+              arch/arm64/configs/vendor/elish-droidspaces.config \
+              arch/arm64/configs/vendor/local-no-kaslr.config
             echo "== olddefconfig"; make $MAKE_OPTS olddefconfig
-            echo "== disable RELOCATABLE/RANDOMIZE_BASE (binutils relocation limit)"; scripts/config --file out/.config -d RELOCATABLE -d RANDOMIZE_BASE
-            make $MAKE_OPTS olddefconfig
-            grep -E 'CONFIG_RELOCATABLE|CONFIG_RANDOMIZE_BASE' out/.config
-            echo "== vendor config symbols"; grep -E 'CONFIG_QCA_CLD_WLAN|CONFIG_RMNET_PERF|CONFIG_RMNET_SHS|CONFIG_EXFAT_FS|CONFIG_FINGERPRINT_FPC|CONFIG_SLA_STAIC_COLLECT|CONFIG_CNSS_QCA6390|CONFIG_FINGERPRINT_GOODIX_TA' out/.config
+            echo "== check config"; python3 ci/check_config.py out/.config
+            echo "== KASLR/vendor config symbols"; grep -E 'CONFIG_RELOCATABLE|CONFIG_RANDOMIZE_BASE|CONFIG_QCA_CLD_WLAN|CONFIG_RMNET_PERF|CONFIG_RMNET_SHS|CONFIG_EXFAT_FS|CONFIG_FINGERPRINT_FPC|CONFIG_SLA_STAIC_COLLECT|CONFIG_CNSS_QCA6390|CONFIG_FINGERPRINT_GOODIX_TA' out/.config
             echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
             echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
             echo "== modules"; make $MAKE_OPTS -j"$(nproc)" modules
