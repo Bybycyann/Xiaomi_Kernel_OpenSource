@@ -107,6 +107,22 @@ jobs:
               elish-sm8250-overlay.dtbo-base=Makefile
             echo "== elish dtbo"; ls -l out/arch/arm64/boot/dts/vendor/qcom/elish-sm8250-overlay.dtbo
           } 2>&1 | tee -a build.log
+      - name: Verify build artifacts
+        run: |
+          set -o pipefail
+          {
+            echo "== verify artifacts"
+            mkdir -p out-verify
+            cp out/.config out-verify/elish-4.19.157.config
+            cp out/Module.symvers out-verify/Module.symvers
+            cp out/include/config/kernel.release out-verify/kernel.release
+            python3 ci/check_artifacts.py out out-modules build.log ci/expected-modules.txt | tee out-verify/verification.txt
+            echo "== artifact checksums"
+            (cd out-modules && sha256sum *.ko | sort) > out-verify/modules.sha256
+            sha256sum out/arch/arm64/boot/Image \
+              out/arch/arm64/boot/dts/vendor/qcom/elish-sm8250-overlay.dtbo \
+              out/.config | tee out-verify/images.sha256
+          } 2>&1 | tee -a build.log
       - name: Upload Image
         uses: actions/upload-artifact@v4
         with:
@@ -124,6 +140,12 @@ jobs:
         with:
           name: elish-modules-4.19.157
           path: out-modules/*.ko
+          if-no-files-found: error
+      - name: Upload verification bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: elish-verify-4.19.157
+          path: out-verify/*
           if-no-files-found: error
       - name: Save build log
         if: always()
