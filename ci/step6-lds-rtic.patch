@@ -1,0 +1,37 @@
+diff --git a/arch/arm64/kernel/vmlinux.lds.S b/arch/arm64/kernel/vmlinux.lds.S
+index 520cb867145..c5772f3f6b9 100644
+--- a/arch/arm64/kernel/vmlinux.lds.S
++++ b/arch/arm64/kernel/vmlinux.lds.S
+@@ -232,7 +232,20 @@ SECTIONS
+ 	__pecoff_data_rawsize = ABSOLUTE(. - __initdata_begin);
+ 	_edata = .;
+ 
+-	BSS_SECTION(0, 0, 0)
++	/* Include Xiaomi's .bss.rtic (selinux_state) in the normal BSS range:
++	 * it must be zeroed by head.S and covered by __bss_stop / _end so that
++	 * image_size and memblock_reserve() include it.
++	 */
++	. = ALIGN(0);
++	__bss_start = .;
++	SBSS(0)
++	BSS(0)
++	. = ALIGN(PAGE_SIZE);
++	.bss.rtic : {
++		KEEP(*(.bss.rtic))
++	}
++	. = ALIGN(0);
++	__bss_stop = .;
+ 
+ 	. = ALIGN(PAGE_SIZE);
+ 	idmap_pg_dir = .;
+@@ -254,10 +267,6 @@ SECTIONS
+ 	__pecoff_data_size = ABSOLUTE(. - __initdata_begin);
+ 	_end = .;
+ 
+-	.bss : {			/* bss segment		*/
+-		RTIC_BSS
+-	}
+-
+ 	STABS_DEBUG
+ 
+ 	HEAD_SYMBOLS
