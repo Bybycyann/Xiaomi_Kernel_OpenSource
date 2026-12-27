@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Assert the merged .config for Step 6 (Droidspaces + no-KASLR fragments).
+"""Assert the merged .config for Step 6 (Droidspaces + stock PIE/KASLR).
 
 Usage: python3 ci/check_config.py <path/to/.config>
 
 Checks:
-  1. Every active line of the two config fragments is present verbatim in
+  1. Every active line of the Droidspaces config fragment is present verbatim in
      the final .config (catches missed dependencies / silent olddefconfig
      drops).
   2. The required Droidspaces v7.6 options and the console/KASLR/security
@@ -19,7 +19,6 @@ import sys
 
 FRAGMENTS = [
     "arch/arm64/configs/vendor/elish-droidspaces.config",
-    "arch/arm64/configs/vendor/local-no-kaslr.config",
 ]
 
 # 4.19 symbols that must be y (built-in; no new .ko may be added).
@@ -61,15 +60,16 @@ REQUIRED_Y = [
     # Container console
     "VT", "VT_CONSOLE", "HW_CONSOLE", "CONSOLE_TRANSLATIONS",
     "DUMMY_CONSOLE",
-    # Module PLT must remain enabled even with KASLR off
+    # Module PLT must remain enabled for the PIE/KASLR kernel
     "ARM64_MODULE_PLTS",
+    # Stock PIE/KASLR layout restored for boot bring-up (clang + LLD)
+    "RELOCATABLE", "RANDOMIZE_BASE", "RANDOMIZE_MODULE_REGION_FULL",
 ]
 
 # Symbols that must be disabled (the "not set" line or a missing line).
 REQUIRED_N = [
     "ANDROID_PARANOID_NETWORK",
     "FRAMEBUFFER_CONSOLE",
-    "RANDOMIZE_BASE",
     "DEBUG_FS",
     "MODULE_SIG",
 ]
@@ -147,10 +147,10 @@ def main():
         val = cfg.get(sym)
         if val in ("CONFIG_%s=y" % sym, "CONFIG_%s=m" % sym) or val is None:
             errors.append("expected CONFIG_%s disabled (got %s)" % (sym, val or "ABSENT"))
-    if cfg.get("RANDOMIZE_BASE") != "# CONFIG_RANDOMIZE_BASE is not set":
-        errors.append("RANDOMIZE_BASE must be explicitly disabled")
-    if cfg.get("RELOCATABLE") == "CONFIG_RELOCATABLE=y":
-        errors.append("RELOCATABLE must not be enabled with KASLR off")
+    for sym in ("CC_IS_CLANG", "LD_IS_LLD"):
+        want = "CONFIG_%s=y" % sym
+        if cfg.get(sym) != want:
+            errors.append("expected %s (got %s)" % (want, cfg.get(sym, "ABSENT")))
     if cfg.get("STATIC_USERMODEHELPER") != "CONFIG_STATIC_USERMODEHELPER=y":
         errors.append("STATIC_USERMODEHELPER must stay enabled")
     if cfg.get("STATIC_USERMODEHELPER_PATH") != 'CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"':

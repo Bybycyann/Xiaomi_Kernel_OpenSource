@@ -58,24 +58,27 @@ jobs:
       - name: Install cross toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
+          sudo apt-get install -y -qq clang-14 lld-14 llvm-14 gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
       - name: Show toolchain
         run: |
+          clang-14 --version | head -1
+          ld.lld-14 --version | head -1
+          llvm-ar-14 --version | head -1
           aarch64-linux-gnu-gcc-12 --version | head -1
           gcc-12 --version | head -1
-          aarch64-linux-gnu-ld --version | head -1
+          aarch64-linux-gnu-as --version | head -1
       - name: Build Image and modules
         run: |
           set -o pipefail
-          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-14 LD=ld.lld-14 AR=llvm-ar-14 NM=llvm-nm-14 OBJCOPY=llvm-objcopy-14 OBJDUMP=llvm-objdump-14 READELF=llvm-readelf-14 OBJSIZE=llvm-size-14 STRIP=llvm-strip-14 CLANG_TRIPLE=aarch64-linux-gnu- HOSTCC=gcc-12"
           {
             echo "== defconfig"; make $MAKE_OPTS vendor/elish_user_defconfig
             echo "== merge config fragments"; scripts/kconfig/merge_config.sh -m -O out \
               arch/arm64/configs/vendor/elish_user_defconfig \
-              arch/arm64/configs/vendor/elish-droidspaces.config \
-              arch/arm64/configs/vendor/local-no-kaslr.config
+              arch/arm64/configs/vendor/elish-droidspaces.config
             echo "== olddefconfig"; make $MAKE_OPTS olddefconfig
             echo "== check config"; python3 ci/check_config.py out/.config
+            echo "== compiler/linker"; grep -E '^CONFIG_CC_IS_|^CONFIG_CLANG_VERSION=|^CONFIG_LD_IS_|^CONFIG_LD_VERSION=' out/.config
             echo "== KASLR/vendor config symbols"; grep -E 'CONFIG_RELOCATABLE|CONFIG_RANDOMIZE_BASE|CONFIG_QCA_CLD_WLAN|CONFIG_RMNET_PERF|CONFIG_RMNET_SHS|CONFIG_EXFAT_FS|CONFIG_FINGERPRINT_FPC|CONFIG_SLA_STAIC_COLLECT|CONFIG_CNSS_QCA6390|CONFIG_FINGERPRINT_GOODIX_TA' out/.config
             echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
             echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
@@ -95,7 +98,7 @@ jobs:
       - name: Build elish device tree overlay
         run: |
           set -o pipefail
-          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=aarch64-linux-gnu-gcc-12 HOSTCC=gcc-12"
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang-14 LD=ld.lld-14 AR=llvm-ar-14 NM=llvm-nm-14 OBJCOPY=llvm-objcopy-14 OBJDUMP=llvm-objdump-14 READELF=llvm-readelf-14 OBJSIZE=llvm-size-14 STRIP=llvm-strip-14 CLANG_TRIPLE=aarch64-linux-gnu- HOSTCC=gcc-12"
           {
             echo "== enable DT overlay compilation"
             scripts/config --file out/.config -e BUILD_ARM64_DT_OVERLAY

@@ -6,7 +6,8 @@ Usage:
 
 Checks:
   * final .config: RANDOMIZE_BASE / RELOCATABLE / RANDOMIZE_MODULE_REGION_FULL
-    disabled, MODULE_SIG off, STATIC_USERMODEHELPER(_PATH) intact, DEBUG_FS off
+    enabled (stock PIE/KASLR), CC_IS_CLANG / LD_IS_LLD=y, MODULE_SIG off,
+    STATIC_USERMODEHELPER(_PATH) intact, DEBUG_FS off
   * Image contains the "Linux version <kernelrelease>" banner
   * staged .ko set equals expected-modules.txt (names and count)
   * every .ko is a little-endian AArch64 ELF64 module
@@ -140,17 +141,19 @@ def main():
     # --- final .config guards (check_config.py does the full fragment check) ---
     cfg = parse_config(os.path.join(out_dir, ".config"))
     for sym in ("RANDOMIZE_BASE", "RELOCATABLE", "RANDOMIZE_MODULE_REGION_FULL",
-                "MODULE_SIG", "DEBUG_FS"):
+                "CC_IS_CLANG", "LD_IS_LLD"):
+        if cfg.get(sym) != "CONFIG_%s=y" % sym:
+            errors.append("config: %s must be y (got %s)" % (sym, cfg.get(sym, "ABSENT")))
+    for sym in ("MODULE_SIG", "DEBUG_FS"):
         val = cfg.get(sym, "ABSENT")
         if val.startswith("CONFIG_%s=" % sym) and val.split("=", 1)[1] in ("y", "m"):
             errors.append("config: %s must be disabled (got %s)" % (sym, val))
-        if sym == "RANDOMIZE_BASE" and val != "# CONFIG_RANDOMIZE_BASE is not set":
-            errors.append("config: RANDOMIZE_BASE must be explicitly not set")
     if cfg.get("STATIC_USERMODEHELPER") != "CONFIG_STATIC_USERMODEHELPER=y":
         errors.append("config: STATIC_USERMODEHELPER must be y")
     if cfg.get("STATIC_USERMODEHELPER_PATH") != 'CONFIG_STATIC_USERMODEHELPER_PATH="/system/bin/micd"':
         errors.append("config: STATIC_USERMODEHELPER_PATH must be /system/bin/micd")
-    print("config guards: RANDOMIZE_BASE/RELOCATABLE/RANDOMIZE_MODULE_REGION_FULL/MODULE_SIG/DEBUG_FS off, "
+    print("config guards: RANDOMIZE_BASE/RELOCATABLE/RANDOMIZE_MODULE_REGION_FULL on, "
+          "CC_IS_CLANG/LD_IS_LLD=y, MODULE_SIG/DEBUG_FS off, "
           "STATIC_USERMODEHELPER=/system/bin/micd")
 
     # --- Image banner ---

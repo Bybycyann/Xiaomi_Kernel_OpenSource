@@ -133,17 +133,3 @@ index 00000000000..ca983c6c578
 +CONFIG_HW_CONSOLE=y
 +CONFIG_CONSOLE_TRANSLATIONS=y
 +# CONFIG_FRAMEBUFFER_CONSOLE is not set
-diff --git a/arch/arm64/configs/vendor/local-no-kaslr.config b/arch/arm64/configs/vendor/local-no-kaslr.config
-new file mode 100644
-index 00000000000..c3196b0fdfa
---- /dev/null
-+++ b/arch/arm64/configs/vendor/local-no-kaslr.config
-@@ -0,0 +1,8 @@
-+# Keep KASLR disabled for now (tracked as technical debt in step6 docs).
-+# With RELOCATABLE=y the 4.19 tree links vmlinux as PIE and GCC 12 +
-+# binutils 2.38/2.40 reject several 32-bit absolute relocations in the
-+# vendor drivers, so the link fails.  Disabling RANDOMIZE_BASE also
-+# drops RELOCATABLE, RANDOMIZE_MODULE_REGION_FULL, ARCH_HAS_RELR and
-+# RELR via Kconfig select/dependency rules; ARM64_MODULE_PLTS stays
-+# enabled through ARM64_ERRATUM_843419.
-+# CONFIG_RANDOMIZE_BASE is not set
