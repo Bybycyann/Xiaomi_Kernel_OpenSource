@@ -1,0 +1,147 @@
+name: clang10-157
+
+on:
+  push:
+    branches: [ci/clang10-157]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply v4.19.157 merge patch
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/build-157.patch 2>&1 | tee build.log
+      - name: Fetch MiCode vendor sources
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/vendor && cd /tmp/vendor
+          curl -sSLo audio.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_audio-kernel/tar.gz/6b1bbe1d6f8ca88309608a066ce9d5f8b8f2766e
+          curl -sSLo wlan.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_wlan/tar.gz/8eaec37b5262449f505aa922b7bc87d3eea48f0e
+          curl -sSLo data.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_data-kernel/tar.gz/96d7597570b2f54d6f3fc6c5064ce3eb2fb59b14
+          curl -sSLo dt.tar.gz https://codeload.github.com/MiCode/kernel_devicetree/tar.gz/43b11af42a275b9415634f4d196579938820896d
+          mkdir -p audio data wlan-root dt
+          tar xzf audio.tar.gz --strip-components=1 -C audio
+          tar xzf data.tar.gz --strip-components=1 -C data
+          tar xzf wlan.tar.gz --strip-components=1 -C wlan-root
+          tar xzf dt.tar.gz --strip-components=1 -C dt
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p techpack/audio techpack/data
+          cp -a /tmp/vendor/audio/. techpack/audio/
+          cp -a /tmp/vendor/data/. techpack/data/
+          for d in fw-api qca-wifi-host-cmn qcacld-3.0 utils; do
+            rm -rf "drivers/staging/$d"
+            cp -a "/tmp/vendor/wlan-root/$d" "drivers/staging/$d"
+          done
+          rm -rf arch/arm64/boot/dts/vendor
+          mkdir -p arch/arm64/boot/dts/vendor
+          cp -a /tmp/vendor/dt/. arch/arm64/boot/dts/vendor/
+      - name: Apply vendor Kbuild wiring
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/vendor-wiring.patch 2>&1 | tee -a build.log
+      - name: Apply Droidspaces cgroup prefix fix
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-cgroup.patch 2>&1 | tee -a build.log
+      - name: Apply .bss.rtic placement fix
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-lds-rtic.patch 2>&1 | tee -a build.log
+      - name: Relax legacy vendor -Werror flags for clang
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-clang-werror.patch 2>&1 | tee -a build.log
+      - name: Drop __packed return type in gsi.c for genksyms
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-gsi-genksyms.patch 2>&1 | tee -a build.log
+      - name: Install cross toolchain
+        run: |
+          sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
+      - name: Download AOSP clang r377782d (Android 10/11 era, ~10.0.6/10.0.7)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/clang-r377782d.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r377782d.tar.gz
+          mkdir -p /tmp/clang-r377782d
+          tar xzf /tmp/clang-r377782d.tar.gz -C /tmp/clang-r377782d
+          rm -f /tmp/clang-r377782d.tar.gz
+          ls -l /tmp/clang-r377782d/bin/clang
+          sudo timeout 120 apt-get install -y -qq libtinfo5 || true
+      - name: Show toolchain
+        run: |
+          export PATH="/tmp/clang-r377782d/bin:$PATH"
+          which clang
+          clang --version | head -4
+          aarch64-linux-gnu-ld --version | head -1
+          aarch64-linux-gnu-gcc-12 --version | head -1
+          gcc-12 --version | head -1
+          aarch64-linux-gnu-as --version | head -1
+      - name: Build Image with AOSP clang-10 + GNU ld (stock.config, RELR off)
+        run: |
+          set -o pipefail
+          export PATH="/tmp/clang-r377782d/bin:$PATH"
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang CLANG_TRIPLE=aarch64-linux-gnu- HOSTCC=gcc-12"
+          {
+            echo "== clang10: AOSP clang r377782d + GNU ld/as, stock.config, RELR off"
+            echo "== clang version"; clang --version | head -4
+            mkdir -p out
+            cp ci/stock.config out/.config
+            echo "== olddefconfig"
+            make $MAKE_OPTS olddefconfig
+            echo "== disable RELR (match stock kernel which has no CONFIG_RELR)"
+            scripts/config --file out/.config -d RELR
+            echo "== olddefconfig after RELR off"
+            make $MAKE_OPTS olddefconfig
+            echo "== compiler/linker"; grep -E '^CONFIG_CC_IS_|^CONFIG_CLANG_VERSION=|^CONFIG_LD_IS_|^CONFIG_LD_VERSION=' out/.config
+            echo "== KASLR/RELR/vendor symbols"; grep -E '^(# )?CONFIG_(RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config || true
+            echo "== sanity: CONFIG_RELR must be off"; grep -q '^# CONFIG_RELR is not set$' out/.config || { echo 'ERROR: CONFIG_RELR is not disabled'; exit 1; }
+            echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
+            echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
+          } 2>&1 | tee -a build.log
+      - name: Verify clang10 Image
+        run: |
+          set -o pipefail
+          {
+            mkdir -p out-verify
+            cp out/.config out-verify/elish-4.19.157.config
+            cp out/include/config/kernel.release out-verify/kernel.release
+            cp ci/stock.config out-verify/stock-original.config
+            REL="$(cat out-verify/kernel.release)"
+            echo "clang10 kernel release: $REL"
+            if grep -aq "Linux version $REL" out/arch/arm64/boot/Image; then
+              echo "Image contains Linux version banner: OK"
+            else
+              echo "ERROR: Image banner missing"; exit 1
+            fi
+            grep -E '^(# )?CONFIG_(CC_IS_CLANG|LD_IS_LLD|CLANG_VERSION|RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config > out-verify/config-summary.txt || true
+            grep -q '^# CONFIG_RELR is not set$' out-verify/config-summary.txt || { echo "ERROR: final config has RELR enabled"; exit 1; }
+            cat out-verify/config-summary.txt
+            sha256sum out/arch/arm64/boot/Image out/.config | tee out-verify/images.sha256
+          } 2>&1 | tee -a build.log
+      - name: Upload clang10 Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: clang10-Image-4.19.157
+          path: out/arch/arm64/boot/Image
+          if-no-files-found: error
+      - name: Upload clang10 verify bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: clang10-verify-4.19.157
+          path: out-verify/*
+          if-no-files-found: error
+      - name: Save clang10 build log
+        if: always()
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          test -f build.log
+          git add -f build.log
+          git commit -m "ci: clang10 build log for run ${GITHUB_RUN_ID}"
+          git push --force origin HEAD:refs/heads/ci-log-clang10
