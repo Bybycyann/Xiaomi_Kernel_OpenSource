@@ -99,7 +99,7 @@ jobs:
             make $MAKE_OPTS olddefconfig
             echo "== compiler/linker"; grep -E '^CONFIG_CC_IS_|^CONFIG_CLANG_VERSION=|^CONFIG_LD_IS_|^CONFIG_LD_VERSION=' out/.config
             echo "== KASLR/RELR/vendor symbols"; grep -E '^(# )?CONFIG_(RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config || true
-            echo "== sanity: CONFIG_RELR must be off"; grep -q '^# CONFIG_RELR is not set$' out/.config || { echo 'ERROR: CONFIG_RELR is not disabled'; exit 1; }
+            echo "== sanity: CONFIG_RELR must not be enabled"; ! grep -q '^CONFIG_RELR=y' out/.config || { echo 'ERROR: CONFIG_RELR is enabled'; exit 1; }
             echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
             echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
           } 2>&1 | tee -a build.log
@@ -119,7 +119,7 @@ jobs:
               echo "ERROR: Image banner missing"; exit 1
             fi
             grep -E '^(# )?CONFIG_(CC_IS_CLANG|LD_IS_LLD|CLANG_VERSION|RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config > out-verify/config-summary.txt || true
-            grep -q '^# CONFIG_RELR is not set$' out-verify/config-summary.txt || { echo "ERROR: final config has RELR enabled"; exit 1; }
+            ! grep -q '^CONFIG_RELR=y' out/.config || { echo "ERROR: final config has RELR enabled"; exit 1; }
             cat out-verify/config-summary.txt
             sha256sum out/arch/arm64/boot/Image out/.config | tee out-verify/images.sha256
           } 2>&1 | tee -a build.log
