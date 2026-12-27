@@ -64,6 +64,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/debug-init-trace.patch 2>&1 | tee -a build.log
+      - name: Apply debug free_initmem/page-alloc trace patch
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/debug-free-init-trace.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
@@ -115,6 +119,7 @@ jobs:
             cp out/.config out-verify/elish-4.19.157.config
             cp out/include/config/kernel.release out-verify/kernel.release
             cp ci/stock.config out-verify/stock-original.config
+            cp out/System.map out-verify/System.map
             REL="$(cat out-verify/kernel.release)"
             echo "dbg kernel release: $REL"
             if grep -aq "Linux version $REL" out/arch/arm64/boot/Image; then
