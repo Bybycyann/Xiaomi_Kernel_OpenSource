@@ -59,10 +59,15 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/step6-clang-werror.patch 2>&1 | tee -a build.log
+      - name: Drop __packed return type in gsi.c for genksyms
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-gsi-genksyms.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq clang-14 lld-14 llvm-14 gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
+          # Runner images ship with apt lists; skip the slow/flaky apt-get update
+          # and fetch only what is missing from the cached lists.
+          sudo timeout 480 apt-get install -y -qq clang-14 lld-14 llvm-14 gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
       - name: Show toolchain
         run: |
           clang-14 --version | head -1
