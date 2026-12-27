@@ -1,0 +1,123 @@
+diff --git a/drivers/base/dd.c b/drivers/base/dd.c
+index 20b96029f2c..a4727874dbd 100644
+--- a/drivers/base/dd.c
++++ b/drivers/base/dd.c
+@@ -782,6 +782,7 @@ static void __device_attach_async_helper(void *_dev, async_cookie_t cookie)
+ 		.want_async	= true,
+ 	};
+ 
++	pr_info("DBG async probe start: %s\n", dev_name(dev));
+ 	device_lock(dev);
+ 
+ 	/*
+@@ -805,6 +806,8 @@ static void __device_attach_async_helper(void *_dev, async_cookie_t cookie)
+ 		pm_runtime_put(dev->parent);
+ out_unlock:
+ 	device_unlock(dev);
++	pr_info("DBG async probe done: %s driver=%s\n", dev_name(dev),
++		dev->driver ? dev->driver->name : "none");
+ 
+ 	put_device(dev);
+ }
+diff --git a/init/main.c b/init/main.c
+index b0cd85c5248..f65b87eaf5f 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -1091,12 +1091,19 @@ static int __ref kernel_init(void *unused)
+ 	int ret;
+ 
+ 	kernel_init_freeable();
++	pr_info("DBG init: kernel_init_freeable returned\n");
+ 	/* need to finish all async __init code before freeing the memory */
++	pr_info("DBG init: async_synchronize_full begin\n");
+ 	async_synchronize_full();
++	pr_info("DBG init: async_synchronize_full done\n");
+ 	ftrace_free_init_mem();
++	pr_info("DBG init: ftrace_free_init_mem done\n");
+ 	jump_label_invalidate_initmem();
++	pr_info("DBG init: jump_label_invalidate_initmem done\n");
+ 	free_initmem();
++	pr_info("DBG init: free_initmem done\n");
+ 	mark_readonly();
++	pr_info("DBG init: mark_readonly done\n");
+ 
+ 	/*
+ 	 * Kernel mappings are now finalized - update the userspace page-table
+@@ -1108,6 +1115,8 @@ static int __ref kernel_init(void *unused)
+ 	numa_default_policy();
+ 
+ 	rcu_end_inkernel_boot();
++	pr_info("DBG init: before run_init_process ramdisk_execute_command=%s\n",
++		ramdisk_execute_command ? ramdisk_execute_command : "NULL");
+ 
+ 	if (ramdisk_execute_command) {
+ 		ret = run_init_process(ramdisk_execute_command);
+@@ -1174,10 +1183,12 @@ static noinline void __init kernel_init_freeable(void)
+ 	page_ext_init();
+ 
+ 	do_basic_setup();
++	pr_info("DBG init: do_basic_setup returned\n");
+ 
+ 	/* Open the /dev/console on the rootfs, this should never fail */
+ 	if (ksys_open((const char __user *) "/dev/console", O_RDWR, 0) < 0)
+ 		pr_err("Warning: unable to open an initial console.\n");
++	pr_info("DBG init: initial console open attempt done\n");
+ 
+ 	(void) ksys_dup(0);
+ 	(void) ksys_dup(0);
+@@ -1188,11 +1199,17 @@ static noinline void __init kernel_init_freeable(void)
+ 
+ 	if (!ramdisk_execute_command)
+ 		ramdisk_execute_command = "/init";
++	pr_info("DBG init: checking access to %s\n", ramdisk_execute_command);
+ 
+ 	if (ksys_access((const char __user *)
+ 			ramdisk_execute_command, 0) != 0) {
++		pr_info("DBG init: access %s FAILED, calling prepare_namespace\n",
++			ramdisk_execute_command);
+ 		ramdisk_execute_command = NULL;
+ 		prepare_namespace();
++		pr_info("DBG init: prepare_namespace returned\n");
++	} else {
++		pr_info("DBG init: access %s OK\n", ramdisk_execute_command);
+ 	}
+ 
+ 	/*
+@@ -1204,6 +1221,10 @@ static noinline void __init kernel_init_freeable(void)
+ 	 * and default modules
+ 	 */
+ 
++	pr_info("DBG init: integrity_load_keys begin\n");
+ 	integrity_load_keys();
++	pr_info("DBG init: integrity_load_keys done\n");
++	pr_info("DBG init: load_default_modules begin\n");
+ 	load_default_modules();
++	pr_info("DBG init: load_default_modules done\n");
+ }
+diff --git a/kernel/async.c b/kernel/async.c
+index a893d617094..e8d869ab3b9 100644
+--- a/kernel/async.c
++++ b/kernel/async.c
+@@ -292,8 +292,22 @@ void async_synchronize_cookie_domain(async_cookie_t cookie, struct async_domain
+ 		pr_debug("async_waiting @ %i\n", task_pid_nr(current));
+ 		starttime = ktime_get();
+ 	}
++	if (cookie == ASYNC_COOKIE_MAX && !domain) {
++		struct async_entry *entry;
++		unsigned long flags;
++
++		pr_info("DBG async: full sync begin\n");
++		spin_lock_irqsave(&async_lock, flags);
++		list_for_each_entry(entry, &async_global_pending, global_list)
++			pr_info("DBG async pending: cookie=%llu func=%pS data=%px domain=%px\n",
++				entry->cookie, entry->func, entry->data,
++				entry->domain);
++		spin_unlock_irqrestore(&async_lock, flags);
++	}
+ 
+ 	wait_event(async_done, lowest_in_progress(domain) >= cookie);
++	if (cookie == ASYNC_COOKIE_MAX && !domain)
++		pr_info("DBG async: full sync done\n");
+ 
+ 	if (initcall_debug && system_state < SYSTEM_RUNNING) {
+ 		endtime = ktime_get();
