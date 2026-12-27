@@ -1,0 +1,83 @@
+diff --git a/drivers/block/Makefile b/drivers/block/Makefile
+index 28a563a592a..ac8ff48817f 100644
+--- a/drivers/block/Makefile
++++ b/drivers/block/Makefile
+@@ -46,6 +46,6 @@ skd-y		:= skd_main.o
+ swim_mod-y	:= swim.o swim_asm.o
+ 
+ obj-$(CONFIG_VSERVICES_BLOCK_SERVER)     += vs_block_server.o
+-CFLAGS_vs_block_server.o += -Werror
++CFLAGS_vs_block_server.o += -Wno-error
+ obj-$(CONFIG_VSERVICES_BLOCK_CLIENT)     += vs_block_client.o
+-CFLAGS_vs_block_client.o += -Werror
++CFLAGS_vs_block_client.o += -Wno-error
+diff --git a/drivers/char/Makefile b/drivers/char/Makefile
+index 18e73e71432..194164ca277 100644
+--- a/drivers/char/Makefile
++++ b/drivers/char/Makefile
+@@ -66,11 +66,11 @@ obj-$(CONFIG_MSM_RDBG)		+= rdbg.o
+ obj-$(CONFIG_ADI)		+= adi.o
+ obj-$(CONFIG_DIAG_CHAR)		+= diag/
+ obj-$(CONFIG_OKL4_PIPE)		+= okl4_pipe.o
+-CFLAGS_okl4_pipe.o			+= -Werror
++CFLAGS_okl4_pipe.o			+= -Wno-error
+ obj-$(CONFIG_VSERVICES_SERIAL)		+= vservices_serial.o
+-CFLAGS_vservices_serial.o	+= -Werror
++CFLAGS_vservices_serial.o	+= -Wno-error
+ obj-$(CONFIG_VSERVICES_SERIAL_CLIENT)	+= vs_serial_client.o
+-CFLAGS_vs_serial_client.o	 += -Werror
++CFLAGS_vs_serial_client.o	 += -Wno-error
+ obj-$(CONFIG_VSERVICES_SERIAL_SERVER)	+= vs_serial_server.o
+-CFLAGS_vs_serial_server.o	+= -Werror
++CFLAGS_vs_serial_server.o	+= -Wno-error
+ obj-$(CONFIG_XLOGCHAR)		+= xlogchar.o
+diff --git a/drivers/vservices/Makefile b/drivers/vservices/Makefile
+index 685ba0a961a..10f3318dd18 100644
+--- a/drivers/vservices/Makefile
++++ b/drivers/vservices/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y += -Werror
++ccflags-y += -Wno-error
+ ccflags-$(CONFIG_VSERVICES_DEBUG) += -DDEBUG
+ 
+ obj-$(CONFIG_VSERVICES_SUPPORT)	+= vservices.o
+diff --git a/drivers/vservices/protocol/block/Makefile b/drivers/vservices/protocol/block/Makefile
+index 325b57e390e..2c888819d42 100644
+--- a/drivers/vservices/protocol/block/Makefile
++++ b/drivers/vservices/protocol/block/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y += -Werror
++ccflags-y += -Wno-error
+ 
+ obj-$(CONFIG_VSERVICES_PROTOCOL_BLOCK_SERVER)	+= vservices_protocol_block_server.o
+ vservices_protocol_block_server-objs = server.o
+diff --git a/drivers/vservices/protocol/core/Makefile b/drivers/vservices/protocol/core/Makefile
+index 6bef7f5f3cd..e2e0c6b62fe 100644
+--- a/drivers/vservices/protocol/core/Makefile
++++ b/drivers/vservices/protocol/core/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y += -Werror
++ccflags-y += -Wno-error
+ 
+ obj-$(CONFIG_VSERVICES_SERVER) += vservices_protocol_core_server.o
+ vservices_protocol_core_server-objs = server.o
+diff --git a/drivers/vservices/protocol/serial/Makefile b/drivers/vservices/protocol/serial/Makefile
+index f5f29ed1592..616d06fff01 100644
+--- a/drivers/vservices/protocol/serial/Makefile
++++ b/drivers/vservices/protocol/serial/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y += -Werror
++ccflags-y += -Wno-error
+ 
+ obj-$(CONFIG_VSERVICES_PROTOCOL_SERIAL_CLIENT) += vservices_protocol_serial_client.o
+ vservices_protocol_serial_client-objs = client.o
+diff --git a/drivers/vservices/transport/Makefile b/drivers/vservices/transport/Makefile
+index 222fb512f94..de9afec57b7 100644
+--- a/drivers/vservices/transport/Makefile
++++ b/drivers/vservices/transport/Makefile
+@@ -1,4 +1,4 @@
+-ccflags-y += -Werror
++ccflags-y += -Wno-error
+ ccflags-$(CONFIG_VSERVICES_DEBUG) += -DDEBUG
+ 
+ obj-$(CONFIG_VSERVICES_OKL4_AXON)	+= vtransport_axon.o

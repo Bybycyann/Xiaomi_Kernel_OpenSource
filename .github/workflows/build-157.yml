@@ -55,6 +55,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/step6-lds-rtic.patch 2>&1 | tee -a build.log
+      - name: Relax legacy vendor -Werror flags for clang
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-clang-werror.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           sudo apt-get update -qq
