@@ -1,5 +1,5 @@
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 239ddcadc24..040c1a145b9 100644
+index 239ddca..a4de60d 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
 @@ -1268,6 +1268,8 @@ static void free_pcppages_bulk(struct zone *zone, int count,
@@ -40,19 +40,47 @@ index 239ddcadc24..040c1a145b9 100644
  		/*
  		 * 'direct_map_addr' might be different from 'pos'
  		 * because some architectures' virt_to_page()
-@@ -7546,10 +7558,27 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
+@@ -7546,10 +7558,55 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
  		 * alias for the memset().
  		 */
  		direct_map_addr = page_address(page);
-+		if (dbg)
-+			pr_info("DBG fra detail: direct=%px\n", direct_map_addr);
- 		if ((unsigned int)poison <= 0xFF)
- 			memset(direct_map_addr, poison, PAGE_SIZE);
--
--		free_reserved_page(page);
-+		if (dbg)
-+			pr_info("DBG fra detail: memset done\n");
+-		if ((unsigned int)poison <= 0xFF)
++		if (dbg) {
++			unsigned long va = (unsigned long)direct_map_addr;
++			pgd_t *pgdp = pgd_offset_k(va);
++			pud_t *pudp = pud_offset(pgdp, va);
++			pmd_t *pmdp = pmd_offset(pudp, va);
++			u64 pgdv = (u64)pgd_val(*pgdp);
++			u64 pudv = (u64)pud_val(*pudp);
++			u64 pmdv = (u64)pmd_val(*pmdp);
++			u64 ptev = 0;
++			int pmdkind = pmd_none(*pmdp) ? 0 :
++				(pmd_sect(*pmdp) ? 1 : (pmd_table(*pmdp) ? 2 : 3));
++			u64 rd0 = *(volatile u64 *)direct_map_addr;
++			u64 rd1 = *(volatile u64 *)((char *)direct_map_addr + PAGE_SIZE - 8);
 +
++			if (pmdkind == 2)
++				ptev = (u64)pte_val(*pte_offset_kernel(pmdp, va));
++			pr_info("DBG v4: page=%lu kind=%d pgd=%#llx pud=%#llx pmd=%#llx pte=%#llx rd=%#llx/%#llx\n",
++				pages, pmdkind, pgdv, pudv, pmdv, ptev, rd0, rd1);
++			*(volatile u32 *)direct_map_addr = 0;
++			pr_info("DBG v4: page=%lu wr32 done\n", pages);
++			*(volatile u8 *)((char *)direct_map_addr + PAGE_SIZE - 1) = 0;
++			pr_info("DBG v4: page=%lu wrtail done\n", pages);
++			{
++				unsigned int zi;
++
++				for (zi = 0; zi < PAGE_SIZE; zi += 8)
++					*(volatile u64 *)((char *)direct_map_addr + zi) = 0;
++			}
++			pr_info("DBG v4: page=%lu manualzero done\n", pages);
++			memset(direct_map_addr, 0, PAGE_SIZE);
++			pr_info("DBG v4: page=%lu probe memset done\n", pages);
++		} else if ((unsigned int)poison <= 0xFF) {
+ 			memset(direct_map_addr, poison, PAGE_SIZE);
++		}
+ 
+-		free_reserved_page(page);
 +		if (dbg) {
 +			ClearPageReserved(page);
 +			pr_info("DBG fra detail: ClearPageReserved done\n");
