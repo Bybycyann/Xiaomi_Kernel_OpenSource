@@ -1,26 +1,40 @@
 diff --git a/kernel/bpf/syscall.c b/kernel/bpf/syscall.c
-index 10d21ea..9d6401d 100644
+index 10d21ea..d9e2110 100644
 --- a/kernel/bpf/syscall.c
 +++ b/kernel/bpf/syscall.c
-@@ -2421,8 +2421,10 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
+@@ -1547,8 +1547,13 @@ static int bpf_raw_tracepoint_open(const union bpf_attr *attr)
+ 	tp_name[sizeof(tp_name) - 1] = 0;
+ 
+ 	btp = bpf_find_raw_tracepoint(tp_name);
+-	if (!btp)
++	if (!btp) {
++		pr_info("DBG bpf: raw_tp NOT found name=%s comm=%s pid=%d\n",
++			tp_name, current->comm, current->pid);
+ 		return -ENOENT;
++	}
++	pr_info("DBG bpf: raw_tp found name=%s comm=%s pid=%d\n",
++		tp_name, current->comm, current->pid);
+ 
+ 	raw_tp = kzalloc(sizeof(*raw_tp), GFP_USER);
+ 	if (!raw_tp)
+@@ -2421,8 +2426,11 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
  		return -EFAULT;
  
  	err = security_bpf(cmd, &attr, size);
 -	if (err < 0)
 +	if (err < 0) {
-+		pr_info("DBG bpf: cmd=%d security_bpf err=%d\n", cmd, err);
++		pr_info("DBG bpf: security_bpf denied comm=%s pid=%d cmd=%d err=%d\n",
++			current->comm, current->pid, cmd, err);
  		return err;
 +	}
  
  	switch (cmd) {
  	case BPF_MAP_CREATE:
-@@ -2498,5 +2500,9 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
+@@ -2498,5 +2506,7 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
  		break;
  	}
  
-+	if (err < 0)
-+		pr_info("DBG bpf: cmd=%d size=%u err=%d prog_type=%u map_type=%u attach_type=%u expected_attach_type=%u\n",
-+			cmd, size, err, attr.prog_type, attr.map_type,
-+			attr.attach_type, attr.expected_attach_type);
++	pr_info("DBG bpf2: comm=%s pid=%d cmd=%d ret=%d arg0=%u size=%u\n",
++		current->comm, current->pid, cmd, err, attr.prog_type, size);
  	return err;
  }

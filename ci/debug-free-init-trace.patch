@@ -1,5 +1,5 @@
 diff --git a/mm/page_alloc.c b/mm/page_alloc.c
-index 239ddca..2c7118b 100644
+index 239ddca..fba8602 100644
 --- a/mm/page_alloc.c
 +++ b/mm/page_alloc.c
 @@ -70,10 +70,13 @@
@@ -16,24 +16,7 @@ index 239ddca..2c7118b 100644
  #include "internal.h"
  
  #include <linux/kperfevents.h>
-@@ -1268,6 +1271,8 @@ static void free_pcppages_bulk(struct zone *zone, int count,
- 	struct page *page, *tmp;
- 	LIST_HEAD(head);
- 
-+	pr_info("DBG pcpbulk: enter count=%d pcp_count=%d batch=%d high=%d\n",
-+		count, pcp->count, pcp->batch, pcp->high);
- 	/*
- 	 * Ensure proper count is passed which otherwise would stuck in the
- 	 * below while (list_empty(list)) loop.
-@@ -1318,6 +1323,7 @@ static void free_pcppages_bulk(struct zone *zone, int count,
- 				prefetch_buddy(page);
- 		} while (--count && --batch_free && !list_empty(list));
- 	}
-+	pr_info("DBG pcpbulk: loop done\n");
- 
- 	spin_lock(&zone->lock);
- 	isolated_pageblocks = has_isolate_pageblock(zone);
-@@ -7527,6 +7533,54 @@ void adjust_managed_page_count(struct page *page, long count)
+@@ -7527,6 +7530,54 @@ void adjust_managed_page_count(struct page *page, long count)
  }
  EXPORT_SYMBOL(adjust_managed_page_count);
  
@@ -88,7 +71,7 @@ index 239ddca..2c7118b 100644
  unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
  {
  	void *pos;
-@@ -7534,10 +7588,32 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
+@@ -7534,10 +7585,32 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
  
  	start = (void *)PAGE_ALIGN((unsigned long)start);
  	end = (void *)((unsigned long)end & PAGE_MASK);
@@ -121,7 +104,7 @@ index 239ddca..2c7118b 100644
  		/*
  		 * 'direct_map_addr' might be different from 'pos'
  		 * because some architectures' virt_to_page()
-@@ -7546,10 +7622,78 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
+@@ -7546,10 +7619,78 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
  		 * alias for the memset().
  		 */
  		direct_map_addr = page_address(page);
