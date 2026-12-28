@@ -1,0 +1,11 @@
+diff --git a/drivers/char/adsprpc.c b/drivers/char/adsprpc.c
+--- a/drivers/char/adsprpc.c
++++ b/drivers/char/adsprpc.c
+@@ -4517,6 +4517,6 @@
+ 	default:
+ 		err = -ENOTTY;
+-		pr_info("bad ioctl: %d\n", ioctl_num);
++		pr_debug("bad ioctl: %d\n", ioctl_num);
+ 		break;
+ 	}
+  bail:

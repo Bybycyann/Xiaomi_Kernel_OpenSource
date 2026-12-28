@@ -68,10 +68,6 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/debug-free-init-trace.patch 2>&1 | tee -a build.log
-      - name: Apply debug bpf syscall trace patch
-        run: |
-          set -o pipefail
-          git apply --whitespace=nowarn ci/debug-bpf-trace.patch 2>&1 | tee -a build.log
       - name: Fix bpf uapi ABI numbering (move vendor BPF_GET_COMM_HASH / helper to end)
         run: |
           set -o pipefail
@@ -80,6 +76,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/fix-touch-lockdown.patch 2>&1 | tee -a build.log
+      - name: Quiet adsprpc unknown-ioctl spam (keep early kmsg for NVT bring-up log)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/quiet-spam.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
