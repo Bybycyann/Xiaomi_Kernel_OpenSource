@@ -1,0 +1,26 @@
+diff --git a/kernel/bpf/syscall.c b/kernel/bpf/syscall.c
+index 10d21ea..9d6401d 100644
+--- a/kernel/bpf/syscall.c
++++ b/kernel/bpf/syscall.c
+@@ -2421,8 +2421,10 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
+ 		return -EFAULT;
+ 
+ 	err = security_bpf(cmd, &attr, size);
+-	if (err < 0)
++	if (err < 0) {
++		pr_info("DBG bpf: cmd=%d security_bpf err=%d\n", cmd, err);
+ 		return err;
++	}
+ 
+ 	switch (cmd) {
+ 	case BPF_MAP_CREATE:
+@@ -2498,5 +2500,9 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
+ 		break;
+ 	}
+ 
++	if (err < 0)
++		pr_info("DBG bpf: cmd=%d size=%u err=%d prog_type=%u map_type=%u attach_type=%u expected_attach_type=%u\n",
++			cmd, size, err, attr.prog_type, attr.map_type,
++			attr.attach_type, attr.expected_attach_type);
+ 	return err;
+ }
