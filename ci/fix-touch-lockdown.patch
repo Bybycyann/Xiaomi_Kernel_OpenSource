@@ -1,36 +1,8 @@
 diff --git a/drivers/input/touchscreen/nt36523/nt36xxx.c b/drivers/input/touchscreen/nt36523/nt36xxx.c
-index 596c5b1..28e663f 100644
+index 596c5b1..1422f4e 100644
 --- a/drivers/input/touchscreen/nt36523/nt36xxx.c
 +++ b/drivers/input/touchscreen/nt36523/nt36xxx.c
-@@ -26,6 +26,7 @@
- #include <linux/of_gpio.h>
- #include <linux/of_irq.h>
- #include <linux/debugfs.h>
-+#include <linux/kmsg_dump.h>
- 
- #if defined(CONFIG_FB)
- #ifdef CONFIG_DRM
-@@ -75,6 +76,19 @@ struct nvt_ts_data *ts;
- static struct workqueue_struct *nvt_fwu_wq;
- static struct workqueue_struct *nvt_lockdown_wq;
- extern void Boot_Update_Firmware(struct work_struct *work);
-+
-+/* DBG v13: snapshot kmsg to mtdoops (sda15) a few times after boot so the
-+ * early NVT bring-up log is preserved even if the ring buffer wraps. */
-+static int nvt_dbgdump_count;
-+static void nvt_dbgdump_work_fn(struct work_struct *work)
-+{
-+	nvt_dbgdump_count++;
-+	pr_info("[NVT-ts] DBG v13: early kmsg_dump #%d\n", nvt_dbgdump_count);
-+	kmsg_dump(KMSG_DUMP_LONG_PRESS);
-+	if (nvt_dbgdump_count < 4)
-+		schedule_delayed_work(to_delayed_work(work), msecs_to_jiffies(3000));
-+}
-+static DECLARE_DELAYED_WORK(nvt_dbgdump_work, nvt_dbgdump_work_fn);
- #endif
- 
- #if defined(CONFIG_FB)
-@@ -1269,7 +1283,7 @@ static int32_t nvt_parse_dt(struct device *dev)
+@@ -1269,7 +1269,7 @@ static int32_t nvt_parse_dt(struct device *dev)
  
  static int nvt_get_panel_type(struct nvt_ts_data *ts_data)
  {
@@ -39,7 +11,7 @@ index 596c5b1..28e663f 100644
  	int j;
  	u8 *lockdown = ts_data->lockdown_info;
  	struct nvt_config_info *panel_list = ts->config_array;
-@@ -1287,6 +1301,8 @@ static int nvt_get_panel_type(struct nvt_ts_data *ts_data)
+@@ -1287,6 +1287,8 @@ static int nvt_get_panel_type(struct nvt_ts_data *ts_data)
  			i = 1;
  			break;
  		}
@@ -48,15 +20,6 @@ index 596c5b1..28e663f 100644
  
  		mdelay(1000);
  	}
-@@ -2985,6 +3001,8 @@ static int32_t nvt_ts_probe(struct spi_device *client)
- 	INIT_DELAYED_WORK(&ts->nvt_fwu_work, Boot_Update_Firmware);
- 	// please make sure boot update start after display reset(RESX) sequence
- 	queue_delayed_work(nvt_fwu_wq, &ts->nvt_fwu_work, msecs_to_jiffies(15000));
-+	/* DBG v13: first early-log dump at ~20s, then every 3s (4 times total) */
-+	schedule_delayed_work(&nvt_dbgdump_work, msecs_to_jiffies(19000));
- #endif
- 
- 	NVT_LOG("NVT_TOUCH_ESD_PROTECT is %d\n", NVT_TOUCH_ESD_PROTECT);
 diff --git a/techpack/display/msm/dsi/dsi_panel_mi.c b/techpack/display/msm/dsi/dsi_panel_mi.c
 index 85312b0..62d10d6 100644
 --- a/techpack/display/msm/dsi/dsi_panel_mi.c

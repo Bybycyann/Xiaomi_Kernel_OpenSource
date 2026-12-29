@@ -1,0 +1,25 @@
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -7537,7 +7537,21 @@ unsigned long free_reserved_area(void *start, void *end, int poison, char *s)
+ 	for (pos = start; pos < end; pos += PAGE_SIZE, pages++) {
+ 		struct page *page = virt_to_page(pos);
+ 		void *direct_map_addr;
++
++		/*
++		 * elish: physical page 0xa2600000 (pfn 0xa2600) hangs on any
++		 * write (verified: normal stores, linear alias and image alias
++		 * all lock up; reads and page tables look normal).  This page
++		 * sits inside the unused-kernel range freed by free_initmem().
++		 * Keep it reserved instead of zeroing and freeing it; leaking
++		 * a single 4K page is harmless and lets init proceed.
++		 */
++		if (s && s[0] == 'u' && page_to_pfn(page) == 0xa2600UL) {
++			pr_warn("elish: skip unwritable page pfn=0x%lx (%s)\n",
++				page_to_pfn(page), s);
++			continue;
++		}
+ 
+ 		/*
+ 		 * 'direct_map_addr' might be different from 'pos'
+ 		 * because some architectures' virt_to_page()
