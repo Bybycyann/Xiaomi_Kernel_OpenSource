@@ -87,7 +87,17 @@ jobs:
           git apply --whitespace=nowarn ci/fix-dwc3-ep-maxpacket.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
-          sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
+          set -e
+          for i in 1 2 3; do
+            echo "apt install attempt $i"
+            sudo timeout 300 apt-get update -qq || true
+            if sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev; then
+              exit 0
+            fi
+            echo "apt install failed, retrying in 10s"
+            sleep 10
+          done
+          exit 1
       - name: Download AOSP clang r377782d (Android 10/11 era, ~10.0.6/10.0.7)
         run: |
           set -euo pipefail
