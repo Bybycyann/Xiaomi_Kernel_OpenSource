@@ -85,10 +85,10 @@ jobs:
           set -o pipefail
           tar -xJf ci/novatek_k81a_fw.tar.xz -C firmware/
           git apply --whitespace=nowarn ci/fw-nvt-k81a.patch 2>&1 | tee -a build.log
-      - name: Apply debug USB FunctionFS bind trace patch
+      - name: Fix dwc3 endpoint maxpacket_limit (restore vendor 1024; dynamic read was 0)
         run: |
           set -o pipefail
-          git apply --whitespace=nowarn ci/debug-usb-ffs.patch 2>&1 | tee -a build.log
+          git apply --whitespace=nowarn ci/fix-dwc3-ep-maxpacket.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev
