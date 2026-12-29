@@ -76,6 +76,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/fix-touch-lockdown.patch 2>&1 | tee -a build.log
+      - name: Fix wgp-stylus pen ABS range (raw coordinates are 8x pixels)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-pen-coords.patch 2>&1 | tee -a build.log
       - name: Embed stock k81a NVT firmware as builtin firmware (names requested by DT)
         run: |
           set -o pipefail
