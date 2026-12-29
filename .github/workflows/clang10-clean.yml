@@ -48,6 +48,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/step6-cgroup.patch 2>&1 | tee -a build.log
+      - name: Apply Droidspaces v7.6 config fragment (Step 6 config)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-config.patch 2>&1 | tee -a build.log
       - name: Apply .bss.rtic placement fix
         run: |
           set -o pipefail
@@ -114,12 +118,16 @@ jobs:
             cp ci/stock.config out/.config
             echo "== enable vendor module symbols (same set as formal build)"
             scripts/config --file out/.config -m EXFAT_FS -m FINGERPRINT_FPC -m QCA_CLD_WLAN -m SLA_STAIC_COLLECT
+            echo "== merge Droidspaces config fragment"
+            cat arch/arm64/configs/vendor/elish-droidspaces.config >> out/.config
             echo "== olddefconfig"
             make $MAKE_OPTS olddefconfig
             echo "== disable RELR (match stock kernel which has no CONFIG_RELR)"
             scripts/config --file out/.config -d RELR
             echo "== olddefconfig after RELR off"
             make $MAKE_OPTS olddefconfig
+            echo "== check Droidspaces config"
+            python3 ci/check_config.py out/.config
             echo "== compiler/linker"; grep -E '^CONFIG_CC_IS_|^CONFIG_CLANG_VERSION=|^CONFIG_LD_IS_|^CONFIG_LD_VERSION=' out/.config
             echo "== KASLR/RELR/vendor symbols"; grep -E '^(# )?CONFIG_(RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config || true
             echo "== sanity: CONFIG_RELR must not be enabled"; ! grep -q '^CONFIG_RELR=y' out/.config || { echo 'ERROR: CONFIG_RELR is enabled'; exit 1; }
