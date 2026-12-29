@@ -1,0 +1,39 @@
+diff --git a/include/uapi/linux/bpf.h b/include/uapi/linux/bpf.h
+index a7884b9..1c76ce4 100644
+--- a/include/uapi/linux/bpf.h
++++ b/include/uapi/linux/bpf.h
+@@ -92,7 +92,6 @@ enum bpf_cmd {
+ 	BPF_OBJ_GET,
+ 	BPF_PROG_ATTACH,
+ 	BPF_PROG_DETACH,
+-	BPF_GET_COMM_HASH,
+ 	BPF_PROG_TEST_RUN,
+ 	BPF_PROG_GET_NEXT_ID,
+ 	BPF_MAP_GET_NEXT_ID,
+@@ -104,6 +103,8 @@ enum bpf_cmd {
+ 	BPF_BTF_LOAD,
+ 	BPF_BTF_GET_FD_BY_ID,
+ 	BPF_TASK_FD_QUERY,
++	/* vendor extension: keep at the end so existing command numbers stay ABI-compatible */
++	BPF_GET_COMM_HASH,
+ };
+ 
+ enum bpf_map_type {
+@@ -2207,7 +2208,6 @@ union bpf_attr {
+ 	FN(probe_read_str),		\
+ 	FN(get_socket_cookie),		\
+ 	FN(get_socket_uid),		\
+-	FN(get_comm_hash_from_sk),	\
+ 	FN(set_hash),			\
+ 	FN(setsockopt),			\
+ 	FN(skb_adjust_room),		\
+@@ -2243,7 +2243,8 @@ union bpf_attr {
+ 	FN(get_current_cgroup_id),	\
+ 	FN(get_local_storage),		\
+ 	FN(sk_select_reuseport),	\
+-	FN(skb_ancestor_cgroup_id),
++	FN(skb_ancestor_cgroup_id),	\
++	FN(get_comm_hash_from_sk),
+ 
+ /* integer value in 'imm' field of BPF_CALL instruction selects which helper
+  * function eBPF program intends to call

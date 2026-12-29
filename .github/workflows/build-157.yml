@@ -63,6 +63,27 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/step6-gsi-genksyms.patch 2>&1 | tee -a build.log
+      - name: Embed stock k81a NVT firmware as builtin firmware (names requested by DT)
+        run: |
+          set -o pipefail
+          tar -xJf ci/novatek_k81a_fw.tar.xz -C firmware/
+          git apply --whitespace=nowarn ci/fw-nvt-k81a.patch 2>&1 | tee -a build.log
+      - name: Fix bpf uapi ABI numbering (move vendor BPF_GET_COMM_HASH / helper to end)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-bpf-uapi-abi.patch 2>&1 | tee -a build.log
+      - name: Workaround touch lockdown-info wait when no cont-splash lockdown read
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-touch-lockdown.patch 2>&1 | tee -a build.log
+      - name: Fix dwc3 endpoint maxpacket_limit (restore vendor 1024; FunctionFS autoconfig)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-dwc3-ep-maxpacket.patch 2>&1 | tee -a build.log
+      - name: Skip unwritable reserved page in free_initmem (elish pfn 0xa2600)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-free-init-skip.patch 2>&1 | tee -a build.log
       - name: Install cross toolchain
         run: |
           # Runner images ship with apt lists; skip the slow/flaky apt-get update

@@ -1,0 +1,35 @@
+diff --git a/drivers/input/touchscreen/nt36523/nt36xxx.c b/drivers/input/touchscreen/nt36523/nt36xxx.c
+index 596c5b1..1422f4e 100644
+--- a/drivers/input/touchscreen/nt36523/nt36xxx.c
++++ b/drivers/input/touchscreen/nt36523/nt36xxx.c
+@@ -1269,7 +1269,7 @@ static int32_t nvt_parse_dt(struct device *dev)
+ 
+ static int nvt_get_panel_type(struct nvt_ts_data *ts_data)
+ {
+-	int i;
++	int i = 2;
+ 	int j;
+ 	u8 *lockdown = ts_data->lockdown_info;
+ 	struct nvt_config_info *panel_list = ts->config_array;
+@@ -1287,6 +1287,8 @@ static int nvt_get_panel_type(struct nvt_ts_data *ts_data)
+ 			i = 1;
+ 			break;
+ 		}
++		if (lockdown[1] == 0)
++			break;
+ 
+ 		mdelay(1000);
+ 	}
+diff --git a/techpack/display/msm/dsi/dsi_panel_mi.c b/techpack/display/msm/dsi/dsi_panel_mi.c
+index 85312b0..62d10d6 100644
+--- a/techpack/display/msm/dsi/dsi_panel_mi.c
++++ b/techpack/display/msm/dsi/dsi_panel_mi.c
+@@ -2541,7 +2541,7 @@ ssize_t dsi_panel_lockdown_info_read(unsigned char *plockdowninfo)
+ 		return -EINVAL;
+ 	}
+ 
+-	while(!g_panel->mi_cfg.lockdowninfo_read.lockdowninfo_read_done  && count < 500) {
++	while(!g_panel->mi_cfg.lockdowninfo_read.lockdowninfo_read_done  && count < 2) {
+ 		pr_debug("[%s][%s] waitting for panel priv_info initialized!\n", __func__, g_panel->name);
+ 		msleep_interruptible(1000);
+ 		count++;
