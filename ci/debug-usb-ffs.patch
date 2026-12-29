@@ -1,0 +1,49 @@
+diff --git a/drivers/usb/gadget/function/f_fs.c b/drivers/usb/gadget/function/f_fs.c
+index 511d46d..0722cde 100644
+--- a/drivers/usb/gadget/function/f_fs.c
++++ b/drivers/usb/gadget/function/f_fs.c
+@@ -3015,8 +3015,31 @@ static int __ffs_func_bind_do_descs(enum ffs_entity_type type, u8 *valuep,
+ 		bEndpointAddress = ds->bEndpointAddress;
+ 		pr_vdebug("autoconfig\n");
+ 		ep = usb_ep_autoconfig(func->gadget, ds);
+-		if (unlikely(!ep))
++		if (unlikely(!ep)) {
++			struct usb_ep *e;
++			int cnt = 0;
++
++			pr_err("DBG usb: autoconfig FAIL desc addr=%02x attr=%02x maxp=%u epdesc=%d speed=%d max_speed=%d\n",
++			       bEndpointAddress, ds->bmAttributes,
++			       usb_endpoint_maxp(ds), ep_desc_id,
++			       func->gadget->speed, func->gadget->max_speed);
++			list_for_each_entry(e, &func->gadget->ep_list, ep_list) {
++				if (cnt >= 32)
++					break;
++				cnt++;
++				pr_err("DBG usb: ep[%d] %s num=%d in=%d out=%d bulk=%d int=%d iso=%d claimed=%d drv=%d maxp_limit=%d\n",
++				       cnt, e->name, e->ep_num, e->caps.dir_in,
++				       e->caps.dir_out, e->caps.type_bulk,
++				       e->caps.type_int, e->caps.type_iso,
++				       e->claimed, e->driver_data ? 1 : 0,
++				       e->maxpacket_limit);
++			}
+ 			return -ENOTSUPP;
++		}
++		pr_info("DBG usb: autoconfig OK req addr=%02x attr=%02x maxp=%u epdesc=%d speed=%d -> %s\n",
++			bEndpointAddress, ds->bmAttributes,
++			usb_endpoint_maxp(ds), ep_desc_id,
++			func->gadget->speed, ep->name);
+ 		ep->driver_data = func->eps + idx;
+ 
+ 		req = usb_ep_alloc_request(ep, GFP_KERNEL);
+@@ -3272,6 +3295,11 @@ static int _ffs_func_bind(struct usb_configuration *c,
+ 
+ 	ENTER();
+ 
++	pr_info("DBG usb: _ffs_func_bind full=%d high=%d super=%d eps_count=%u state=%d speed=%d max_speed=%d\n",
++		full, high, super, ffs->eps_count, ffs->state,
++		func->gadget ? func->gadget->speed : -1,
++		func->gadget ? func->gadget->max_speed : -1);
++
+ 	ffs_log("enter: state %d setup_state %d flag %lu", ffs->state,
+ 		ffs->setup_state, ffs->flags);
+ 
