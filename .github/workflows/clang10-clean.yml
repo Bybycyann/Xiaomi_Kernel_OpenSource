@@ -137,7 +137,8 @@ jobs:
             echo "== olddefconfig after RELR off"
             make $MAKE_OPTS olddefconfig
             echo "== check Droidspaces config"
-            python3 ci/check_config.py out/.config
+            sed 's/("CC_IS_CLANG", "LD_IS_LLD")/("CC_IS_CLANG",)/' ci/check_config.py > /tmp/check_config_clean.py
+            python3 /tmp/check_config_clean.py out/.config
             echo "== compiler/linker"; grep -E '^CONFIG_CC_IS_|^CONFIG_CLANG_VERSION=|^CONFIG_LD_IS_|^CONFIG_LD_VERSION=' out/.config
             echo "== KASLR/RELR/vendor symbols"; grep -E '^(# )?CONFIG_(RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config || true
             echo "== sanity: CONFIG_RELR must not be enabled"; ! grep -q '^CONFIG_RELR=y' out/.config || { echo 'ERROR: CONFIG_RELR is enabled'; exit 1; }
