@@ -1,0 +1,16 @@
+diff --git a/kernel/cgroup/cgroup.c b/kernel/cgroup/cgroup.c
+--- a/kernel/cgroup/cgroup.c
++++ b/kernel/cgroup/cgroup.c
+@@ -3398,5 +3398,12 @@ static int cgroup_events_show(struct seq_file *seq, void *v)
+ {
+ 	seq_printf(seq, "populated %d\n",
+ 		   cgroup_is_populated(seq_css(seq)->cgroup));
++	/*
++	 * This kernel has no cgroup v2 freezer, so nothing is ever frozen.
++	 * Report "frozen 0" like 5.2 does: systemd 256+ reads this file for
++	 * both "populated" and "frozen" and ignores the cgroup-empty event
++	 * when either key is missing.
++	 */
++	seq_puts(seq, "frozen 0\n");
+ 	return 0;
+ }

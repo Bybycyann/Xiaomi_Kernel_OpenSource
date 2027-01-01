@@ -89,6 +89,26 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/fix-dwc3-ep-maxpacket.patch 2>&1 | tee -a build.log
+      - name: Apply Droidspaces 4.19 backports (systemd 258-262 compatibility)
+        run: |
+          set -o pipefail
+          BACKPORTS="
+            ci/backport-0001-waitid-p-pidfd.patch
+            ci/backport-0002-so-bindtoifindex.patch
+            ci/backport-0003-statx-mount-id.patch
+            ci/backport-0004-statx-mount-root.patch
+            ci/backport-0005-utimensat-at-empty-path.patch
+            ci/backport-0006-faccessat2.patch
+            ci/backport-0007-close-range.patch
+            ci/backport-0008-wire-close-range.patch
+            ci/backport-0009-nexthop-rtnetlink.patch
+            ci/backport-0011-userns-raw-socket.patch
+            ci/backport-0012-cgroup-events-frozen.patch
+          "
+          for p in $BACKPORTS; do
+            echo "== apply $p"
+            git apply --whitespace=nowarn "$p" 2>&1 | tee -a build.log
+          done
       - name: Install cross toolchain
         run: |
           set -e
