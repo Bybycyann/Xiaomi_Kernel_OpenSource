@@ -1,0 +1,255 @@
+name: clang10-bt
+
+on:
+  push:
+    branches: [ci/clang10-bt]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Apply v4.19.157 merge patch
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/build-157.patch 2>&1 | tee build.log
+      - name: Pin git HEAD for module vermagic (match running kernel f322cc2d7d3)
+        run: |
+          printf '%s\n' f322cc2d7d30e0c528d8cac31ee2c5af2275d976 > .git/HEAD
+      - name: Apply QCA6390 bluetooth backport (built-in)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/bt-qca6390.patch 2>&1 | tee -a build.log
+      - name: Fetch MiCode vendor sources
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/vendor && cd /tmp/vendor
+          # pipa-t-oss: the branch with Xiaomi's cs35l41_k81 amp and TERT_MI2S cs35l41 DAI
+          # links that elish's stock machine driver has (elish-r-oss / generic does not).
+          curl -sSLo audio.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_audio-kernel/tar.gz/a703071d0dabb024802d18229f0df5cd994a57b4
+          curl -sSLo wlan.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_wlan/tar.gz/8eaec37b5262449f505aa922b7bc87d3eea48f0e
+          curl -sSLo data.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_data-kernel/tar.gz/96d7597570b2f54d6f3fc6c5064ce3eb2fb59b14
+          curl -sSLo dt.tar.gz https://codeload.github.com/MiCode/kernel_devicetree/tar.gz/43b11af42a275b9415634f4d196579938820896d
+          mkdir -p audio data wlan-root dt
+          tar xzf audio.tar.gz --strip-components=1 -C audio
+          tar xzf data.tar.gz --strip-components=1 -C data
+          tar xzf wlan.tar.gz --strip-components=1 -C wlan-root
+          tar xzf dt.tar.gz --strip-components=1 -C dt
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p techpack/audio techpack/data
+          cp -a /tmp/vendor/audio/. techpack/audio/
+          cp -a /tmp/vendor/data/. techpack/data/
+          for d in fw-api qca-wifi-host-cmn qcacld-3.0 utils; do
+            rm -rf "drivers/staging/$d"
+            cp -a "/tmp/vendor/wlan-root/$d" "drivers/staging/$d"
+          done
+          rm -rf arch/arm64/boot/dts/vendor
+          mkdir -p arch/arm64/boot/dts/vendor
+          cp -a /tmp/vendor/dt/. arch/arm64/boot/dts/vendor/
+      - name: Apply vendor Kbuild wiring
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/vendor-wiring.patch 2>&1 | tee -a build.log
+      - name: Adapt pipa-t-oss audio tree for in-tree kbuild
+        run: |
+          set -euo pipefail
+          python3 ci/fix_audio_kbuild.py 2>&1 | tee -a build.log
+      - name: Install Xiaomi mmhardware_sysfs header required by pipa-t-oss audio
+        run: |
+          set -euo pipefail
+          cp ci/mmhardware_sysfs.h include/linux/mmhardware_sysfs.h
+      - name: Apply Droidspaces cgroup prefix fix
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-cgroup.patch 2>&1 | tee -a build.log
+      - name: Apply Droidspaces v7.6 config fragment (Step 6 config)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-config.patch 2>&1 | tee -a build.log
+      - name: Apply .bss.rtic placement fix
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-lds-rtic.patch 2>&1 | tee -a build.log
+      - name: Relax legacy vendor -Werror flags for clang
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-clang-werror.patch 2>&1 | tee -a build.log
+      - name: Drop __packed return type in gsi.c for genksyms
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/step6-gsi-genksyms.patch 2>&1 | tee -a build.log
+      - name: Skip unwritable reserved page in free_initmem (elish pfn 0xa2600)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-free-init-skip.patch 2>&1 | tee -a build.log
+      - name: Fix bpf uapi ABI numbering (move vendor BPF_GET_COMM_HASH / helper to end)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-bpf-uapi-abi.patch 2>&1 | tee -a build.log
+      - name: Workaround touch lockdown-info wait when no cont-splash lockdown read
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-touch-lockdown.patch 2>&1 | tee -a build.log
+      - name: Fix wgp-stylus pen ABS range (raw coordinates are 8x pixels)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-pen-coords.patch 2>&1 | tee -a build.log
+      - name: Embed stock k81a NVT firmware as builtin firmware (names requested by DT)
+        run: |
+          set -o pipefail
+          tar -xJf ci/novatek_k81a_fw.tar.xz -C firmware/
+          git apply --whitespace=nowarn ci/fw-nvt-k81a.patch 2>&1 | tee -a build.log
+      - name: Fix dwc3 endpoint maxpacket_limit (restore vendor 1024; dynamic read was 0)
+        run: |
+          set -o pipefail
+          git apply --whitespace=nowarn ci/fix-dwc3-ep-maxpacket.patch 2>&1 | tee -a build.log
+      - name: Apply Droidspaces 4.19 backports (systemd 258-262 compatibility)
+        run: |
+          set -o pipefail
+          BACKPORTS="
+            ci/backport-0001-waitid-p-pidfd.patch
+            ci/backport-0002-so-bindtoifindex.patch
+            ci/backport-0003-statx-mount-id.patch
+            ci/backport-0004-statx-mount-root.patch
+            ci/backport-0005-utimensat-at-empty-path.patch
+            ci/backport-0006-faccessat2.patch
+            ci/backport-0007-close-range.patch
+            ci/backport-0008-wire-close-range.patch
+            ci/backport-0009-nexthop-rtnetlink.patch
+            ci/backport-0011-userns-raw-socket.patch
+            ci/backport-0012-cgroup-events-frozen.patch
+          "
+          for p in $BACKPORTS; do
+            echo "== apply $p"
+            git apply --whitespace=nowarn "$p" 2>&1 | tee -a build.log
+          done
+      - name: Install cross toolchain
+        run: |
+          set -e
+          for i in 1 2 3; do
+            echo "apt install attempt $i"
+            sudo timeout 300 apt-get update -qq || true
+            if sudo timeout 480 apt-get install -y -qq gcc-12-aarch64-linux-gnu binutils-aarch64-linux-gnu gcc-12 bc flex bison libssl-dev libelf-dev; then
+              exit 0
+            fi
+            echo "apt install failed, retrying in 10s"
+            sleep 10
+          done
+          exit 1
+      - name: Download AOSP clang r377782d (Android 10/11 era, ~10.0.6/10.0.7)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/clang-r377782d.tar.gz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android11-release/clang-r377782d.tar.gz
+          mkdir -p /tmp/clang-r377782d
+          tar xzf /tmp/clang-r377782d.tar.gz -C /tmp/clang-r377782d
+          rm -f /tmp/clang-r377782d.tar.gz
+          ls -l /tmp/clang-r377782d/bin/clang
+          sudo timeout 120 apt-get install -y -qq libtinfo5 || true
+      - name: Show toolchain
+        run: |
+          export PATH="/tmp/clang-r377782d/bin:$PATH"
+          which clang
+          clang --version | head -4
+          aarch64-linux-gnu-ld --version | head -1
+          aarch64-linux-gnu-gcc-12 --version | head -1
+          gcc-12 --version | head -1
+          aarch64-linux-gnu-as --version | head -1
+      - name: Build Image with AOSP clang-10 + GNU ld (stock.config, RELR off)
+        run: |
+          set -o pipefail
+          export PATH="/tmp/clang-r377782d/bin:$PATH"
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang CLANG_TRIPLE=aarch64-linux-gnu- HOSTCC=gcc-12 TARGET_PRODUCT=elish"
+          {
+            echo "== clang10: AOSP clang r377782d + GNU ld/as, stock.config, RELR off"
+            echo "== clang version"; clang --version | head -4
+            mkdir -p out
+            cp ci/stock.config out/.config
+            echo "== enable vendor module symbols (same set as formal build)"
+            scripts/config --file out/.config -m EXFAT_FS -m FINGERPRINT_FPC -m QCA_CLD_WLAN -m SLA_STAIC_COLLECT
+            echo "== enable bluetooth built-in (QCA6390 HCI over UART, RFCOMM, HIDP, BNEP)"
+            scripts/config --file out/.config -e BT_HCIUART -e BT_HCIUART_H4 -e BT_HCIUART_SERDEV -e BT_HCIUART_QCA -e BT_QCA -e BT_RFCOMM -e BT_RFCOMM_TTY -e BT_BNEP -e BT_HIDP
+            echo "== merge Droidspaces config fragment"
+            cat arch/arm64/configs/vendor/elish-droidspaces.config >> out/.config
+            echo "== olddefconfig"
+            make $MAKE_OPTS olddefconfig
+            echo "== disable RELR (match stock kernel which has no CONFIG_RELR)"
+            scripts/config --file out/.config -d RELR
+            echo "== olddefconfig after RELR off"
+            make $MAKE_OPTS olddefconfig
+            echo "== check Droidspaces config"
+            sed 's/("CC_IS_CLANG", "LD_IS_LLD")/("CC_IS_CLANG",)/' ci/check_config.py > /tmp/check_config_clean.py
+            python3 /tmp/check_config_clean.py out/.config
+            echo "== compiler/linker"; grep -E '^CONFIG_CC_IS_|^CONFIG_CLANG_VERSION=|^CONFIG_LD_IS_|^CONFIG_LD_VERSION=' out/.config
+            echo "== KASLR/RELR/vendor symbols"; grep -E '^(# )?CONFIG_(RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config || true
+            echo "== sanity: CONFIG_RELR must not be enabled"; ! grep -q '^CONFIG_RELR=y' out/.config || { echo 'ERROR: CONFIG_RELR is enabled'; exit 1; }
+            echo "== kernelrelease"; make $MAKE_OPTS kernelrelease
+            echo "== Image"; make $MAKE_OPTS -j"$(nproc)" Image
+            echo "== modules"; make $MAKE_OPTS -j"$(nproc)" modules
+            echo "== built modules"; find out -name '*.ko' | sort
+            echo "== module count"; find out -name '*.ko' | wc -l
+          } 2>&1 | tee -a build.log
+      - name: Stage modules with stock filenames
+        run: |
+          set -o pipefail
+          {
+            echo "== stage modules"
+            python3 ci/stage_modules.py out out-modules ci/expected-modules.txt
+            echo "== staged modules"
+            find out-modules -name '*.ko' | sort
+            echo "== staged count"; find out-modules -name '*.ko' | wc -l
+          } 2>&1 | tee -a build.log
+      - name: Verify dbg Image
+        run: |
+          set -o pipefail
+          {
+            mkdir -p out-verify
+            cp out/.config out-verify/elish-4.19.157.config
+            cp out/include/config/kernel.release out-verify/kernel.release
+            cp ci/stock.config out-verify/stock-original.config
+            cp out/System.map out-verify/System.map
+            REL="$(cat out-verify/kernel.release)"
+            echo "dbg kernel release: $REL"
+            if grep -aq "Linux version $REL" out/arch/arm64/boot/Image; then
+              echo "Image contains Linux version banner: OK"
+            else
+              echo "ERROR: Image banner missing"; exit 1
+            fi
+            grep -E '^(# )?CONFIG_(CC_IS_CLANG|LD_IS_LLD|CLANG_VERSION|RELOCATABLE|RANDOMIZE_BASE|RANDOMIZE_MODULE_REGION_FULL|ARCH_HAS_RELR|RELR|TOOLS_SUPPORT_RELR|MODVERSIONS|MODULE_SIG|DEBUG_FS|STATIC_USERMODEHELPER|STATIC_USERMODEHELPER_PATH|ARM64_MODULE_PLTS)(=| is not set)' out/.config > out-verify/config-summary.txt || true
+            ! grep -q '^CONFIG_RELR=y' out/.config || { echo "ERROR: final config has RELR enabled"; exit 1; }
+            cat out-verify/config-summary.txt
+            sha256sum out/arch/arm64/boot/Image out/.config | tee out-verify/images.sha256
+            (cd out-modules && sha256sum *.ko | sort) > out-verify/modules.sha256
+          } 2>&1 | tee -a build.log
+      - name: Upload dbg Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-Image-4.19.157
+          path: out/arch/arm64/boot/Image
+          if-no-files-found: error
+      - name: Upload dbg verify bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-verify-4.19.157
+          path: out-verify/*
+          if-no-files-found: error
+      - name: Upload clean modules
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-modules-4.19.157
+          path: out-modules/*.ko
+          if-no-files-found: error
+      - name: Save clean build log
+        if: always()
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          test -f build.log
+          if [ -d out-modules ]; then tar czf audio-modules.tar.gz out-modules/audio_*.ko; fi
+          git add -f build.log
+          if [ -f audio-modules.tar.gz ]; then git add -f audio-modules.tar.gz; fi
+          git commit -m "ci: clang10-clean build log for run ${GITHUB_RUN_ID}"
+          git push --force origin HEAD:refs/heads/ci-log-clang10-bt

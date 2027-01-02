@@ -1,0 +1,2678 @@
+diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
+index 3e5f9c8..999aecd 100644
+--- a/drivers/bluetooth/Kconfig
++++ b/drivers/bluetooth/Kconfig
+@@ -16,7 +16,7 @@ config BT_RTL
+ 	select FW_LOADER
+ 
+ config BT_QCA
+-	tristate
++	tristate "Qualcomm Atheros QCA protocol support"
+ 	select FW_LOADER
+ 
+ config BT_HCIBTUSB
+@@ -214,7 +214,6 @@ config BT_HCIUART_QCA
+ 	depends on BT_HCIUART
+ 	depends on BT_HCIUART_SERDEV
+ 	select BT_HCIUART_H4
+-	select BT_QCA
+ 	help
+ 	  The Qualcomm Atheros protocol supports HCI In-Band Sleep feature
+ 	  over serial port interface(H4) between controller and host.
+diff --git a/drivers/bluetooth/bluetooth-power.c b/drivers/bluetooth/bluetooth-power.c
+index 4568608..4594f2d 100644
+--- a/drivers/bluetooth/bluetooth-power.c
++++ b/drivers/bluetooth/bluetooth-power.c
+@@ -606,6 +606,23 @@ out:
+ 	return rc;
+ }
+ 
++/*
++ * Power the Bluetooth chip on/off for in-kernel users (hci_qca); the Android
++ * HAL uses BT_CMD_PWR_CTRL on /dev/btpower for the same transition.
++ */
++int bt_power_set(int on)
++{
++	int rc = 0;
++
++	if (pwr_state != on) {
++		rc = bluetooth_power(on);
++		if (!rc)
++			pwr_state = on;
++	}
++	return rc;
++}
++EXPORT_SYMBOL_GPL(bt_power_set);
++
+ static int bluetooth_toggle_radio(void *data, bool blocked)
+ {
+ 	int ret = 0;
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 9e70f7c..cf7e743 100644
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -1,21 +1,8 @@
++// SPDX-License-Identifier: GPL-2.0-only
+ /*
+  *  Bluetooth supports for Qualcomm Atheros chips
+  *
+  *  Copyright (c) 2015 The Linux Foundation. All rights reserved.
+- *
+- *  This program is free software; you can redistribute it and/or modify
+- *  it under the terms of the GNU General Public License version 2
+- *  as published by the Free Software Foundation
+- *
+- *  This program is distributed in the hope that it will be useful,
+- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- *  GNU General Public License for more details.
+- *
+- *  You should have received a copy of the GNU General Public License
+- *  along with this program; if not, write to the Free Software
+- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+- *
+  */
+ #include <linux/module.h>
+ #include <linux/firmware.h>
+@@ -27,19 +14,33 @@
+ 
+ #define VERSION "0.1"
+ 
+-int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version)
++int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version,
++			 enum qca_btsoc_type soc_type)
+ {
+ 	struct sk_buff *skb;
+ 	struct edl_event_hdr *edl;
+-	struct rome_version *ver;
++	struct qca_btsoc_version *ver;
+ 	char cmd;
+ 	int err = 0;
++	u8 event_type = HCI_EV_VENDOR;
++	u8 rlen = sizeof(*edl) + sizeof(*ver);
++	u8 rtype = EDL_APP_VER_RES_EVT;
+ 
+ 	bt_dev_dbg(hdev, "QCA Version Request");
+ 
++	/* Unlike other SoC's sending version command response as payload to
++	 * VSE event. WCN3991 sends version command response as a payload to
++	 * command complete event.
++	 */
++	if (soc_type >= QCA_WCN3991) {
++		event_type = 0;
++		rlen += 1;
++		rtype = EDL_PATCH_VER_REQ_CMD;
++	}
++
+ 	cmd = EDL_PATCH_VER_REQ_CMD;
+ 	skb = __hci_cmd_sync_ev(hdev, EDL_PATCH_CMD_OPCODE, EDL_PATCH_CMD_LEN,
+-				&cmd, HCI_EV_VENDOR, HCI_INIT_TIMEOUT);
++				&cmd, event_type, HCI_INIT_TIMEOUT);
+ 	if (IS_ERR(skb)) {
+ 		err = PTR_ERR(skb);
+ 		bt_dev_err(hdev, "Reading QCA version information failed (%d)",
+@@ -47,7 +48,7 @@ int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version)
+ 		return err;
+ 	}
+ 
+-	if (skb->len != sizeof(*edl) + sizeof(*ver)) {
++	if (skb->len != rlen) {
+ 		bt_dev_err(hdev, "QCA Version size mismatch len %d", skb->len);
+ 		err = -EILSEQ;
+ 		goto out;
+@@ -61,26 +62,33 @@ int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version)
+ 	}
+ 
+ 	if (edl->cresp != EDL_CMD_REQ_RES_EVT ||
+-	    edl->rtype != EDL_APP_VER_RES_EVT) {
++	    edl->rtype != rtype) {
+ 		bt_dev_err(hdev, "QCA Wrong packet received %d %d", edl->cresp,
+ 			   edl->rtype);
+ 		err = -EIO;
+ 		goto out;
+ 	}
+ 
+-	ver = (struct rome_version *)(edl->data);
++	if (soc_type >= QCA_WCN3991)
++		memmove(&edl->data, &edl->data[1], sizeof(*ver));
++
++	ver = (struct qca_btsoc_version *)(edl->data);
+ 
+-	BT_DBG("%s: Product:0x%08x", hdev->name, le32_to_cpu(ver->product_id));
+-	BT_DBG("%s: Patch  :0x%08x", hdev->name, le16_to_cpu(ver->patch_ver));
+-	BT_DBG("%s: ROM    :0x%08x", hdev->name, le16_to_cpu(ver->rome_ver));
+-	BT_DBG("%s: SOC    :0x%08x", hdev->name, le32_to_cpu(ver->soc_id));
++	bt_dev_info(hdev, "QCA Product ID   :0x%08x",
++		    le32_to_cpu(ver->product_id));
++	bt_dev_info(hdev, "QCA SOC Version  :0x%08x",
++		    le32_to_cpu(ver->soc_id));
++	bt_dev_info(hdev, "QCA ROM Version  :0x%08x",
++		    le16_to_cpu(ver->rom_ver));
++	bt_dev_info(hdev, "QCA Patch Version:0x%08x",
++		    le16_to_cpu(ver->patch_ver));
+ 
+ 	/* QCA chipset version can be decided by patch and SoC
+ 	 * version, combination with upper 2 bytes from SoC
+ 	 * and lower 2 bytes from patch will be used.
+ 	 */
+ 	*soc_version = (le32_to_cpu(ver->soc_id) << 16) |
+-			(le16_to_cpu(ver->rome_ver) & 0x0000ffff);
++		       (le16_to_cpu(ver->rom_ver) & 0x0000ffff);
+ 	if (*soc_version == 0)
+ 		err = -EILSEQ;
+ 
+@@ -112,8 +120,30 @@ static int qca_send_reset(struct hci_dev *hdev)
+ 	return 0;
+ }
+ 
+-static void qca_tlv_check_data(struct rome_config *config,
+-				const struct firmware *fw)
++int qca_send_pre_shutdown_cmd(struct hci_dev *hdev)
++{
++	struct sk_buff *skb;
++	int err;
++
++	bt_dev_dbg(hdev, "QCA pre shutdown cmd");
++
++	skb = __hci_cmd_sync_ev(hdev, QCA_PRE_SHUTDOWN_CMD, 0,
++				NULL, HCI_EV_CMD_COMPLETE, HCI_INIT_TIMEOUT);
++
++	if (IS_ERR(skb)) {
++		err = PTR_ERR(skb);
++		bt_dev_err(hdev, "QCA preshutdown_cmd failed (%d)", err);
++		return err;
++	}
++
++	kfree_skb(skb);
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qca_send_pre_shutdown_cmd);
++
++static void qca_tlv_check_data(struct qca_fw_config *config,
++		const struct firmware *fw, enum qca_btsoc_type soc_type)
+ {
+ 	const u8 *data;
+ 	u32 type_len;
+@@ -122,6 +152,7 @@ static void qca_tlv_check_data(struct rome_config *config,
+ 	struct tlv_type_hdr *tlv;
+ 	struct tlv_type_patch *tlv_patch;
+ 	struct tlv_type_nvm *tlv_nvm;
++	uint8_t nvm_baud_rate = config->user_baud_rate;
+ 
+ 	tlv = (struct tlv_type_hdr *)fw->data;
+ 
+@@ -131,7 +162,8 @@ static void qca_tlv_check_data(struct rome_config *config,
+ 	BT_DBG("TLV Type\t\t : 0x%x", type_len & 0x000000ff);
+ 	BT_DBG("Length\t\t : %d bytes", length);
+ 
+-	config->dnld_mode = ROME_SKIP_EVT_NONE;
++	config->dnld_mode = QCA_SKIP_EVT_NONE;
++	config->dnld_type = QCA_SKIP_EVT_NONE;
+ 
+ 	switch (config->type) {
+ 	case TLV_TYPE_PATCH:
+@@ -144,6 +176,7 @@ static void qca_tlv_check_data(struct rome_config *config,
+ 		 * In case VSE is skipped, only the last segment is acked.
+ 		 */
+ 		config->dnld_mode = tlv_patch->download_mode;
++		config->dnld_type = config->dnld_mode;
+ 
+ 		BT_DBG("Total Length           : %d bytes",
+ 		       le32_to_cpu(tlv_patch->total_size));
+@@ -188,7 +221,10 @@ static void qca_tlv_check_data(struct rome_config *config,
+ 				tlv_nvm->data[0] |= 0x80;
+ 
+ 				/* UART Baud Rate */
+-				tlv_nvm->data[2] = config->user_baud_rate;
++				if (soc_type >= QCA_WCN3991)
++					tlv_nvm->data[1] = nvm_baud_rate;
++				else
++					tlv_nvm->data[2] = nvm_baud_rate;
+ 
+ 				break;
+ 
+@@ -212,31 +248,45 @@ static void qca_tlv_check_data(struct rome_config *config,
+ }
+ 
+ static int qca_tlv_send_segment(struct hci_dev *hdev, int seg_size,
+-				 const u8 *data, enum rome_tlv_dnld_mode mode)
++				const u8 *data, enum qca_tlv_dnld_mode mode,
++				enum qca_btsoc_type soc_type)
+ {
+ 	struct sk_buff *skb;
+ 	struct edl_event_hdr *edl;
+ 	struct tlv_seg_resp *tlv_resp;
+ 	u8 cmd[MAX_SIZE_PER_TLV_SEGMENT + 2];
+ 	int err = 0;
++	u8 event_type = HCI_EV_VENDOR;
++	u8 rlen = (sizeof(*edl) + sizeof(*tlv_resp));
++	u8 rtype = EDL_TVL_DNLD_RES_EVT;
+ 
+ 	cmd[0] = EDL_PATCH_TLV_REQ_CMD;
+ 	cmd[1] = seg_size;
+ 	memcpy(cmd + 2, data, seg_size);
+ 
+-	if (mode == ROME_SKIP_EVT_VSE_CC || mode == ROME_SKIP_EVT_VSE)
++	if (mode == QCA_SKIP_EVT_VSE_CC || mode == QCA_SKIP_EVT_VSE)
+ 		return __hci_cmd_send(hdev, EDL_PATCH_CMD_OPCODE, seg_size + 2,
+ 				      cmd);
+ 
++	/* Unlike other SoC's sending version command response as payload to
++	 * VSE event. WCN3991 sends version command response as a payload to
++	 * command complete event.
++	 */
++	if (soc_type >= QCA_WCN3991) {
++		event_type = 0;
++		rlen = sizeof(*edl);
++		rtype = EDL_PATCH_TLV_REQ_CMD;
++	}
++
+ 	skb = __hci_cmd_sync_ev(hdev, EDL_PATCH_CMD_OPCODE, seg_size + 2, cmd,
+-				HCI_EV_VENDOR, HCI_INIT_TIMEOUT);
++				event_type, HCI_INIT_TIMEOUT);
+ 	if (IS_ERR(skb)) {
+ 		err = PTR_ERR(skb);
+ 		bt_dev_err(hdev, "QCA Failed to send TLV segment (%d)", err);
+ 		return err;
+ 	}
+ 
+-	if (skb->len != sizeof(*edl) + sizeof(*tlv_resp)) {
++	if (skb->len != rlen) {
+ 		bt_dev_err(hdev, "QCA TLV response size mismatch");
+ 		err = -EILSEQ;
+ 		goto out;
+@@ -249,13 +299,19 @@ static int qca_tlv_send_segment(struct hci_dev *hdev, int seg_size,
+ 		goto out;
+ 	}
+ 
+-	tlv_resp = (struct tlv_seg_resp *)(edl->data);
++	if (edl->cresp != EDL_CMD_REQ_RES_EVT || edl->rtype != rtype) {
++		bt_dev_err(hdev, "QCA TLV with error stat 0x%x rtype 0x%x",
++			   edl->cresp, edl->rtype);
++		err = -EIO;
++	}
+ 
+-	if (edl->cresp != EDL_CMD_REQ_RES_EVT ||
+-	    edl->rtype != EDL_TVL_DNLD_RES_EVT || tlv_resp->result != 0x00) {
++	if (soc_type >= QCA_WCN3991)
++		goto out;
++
++	tlv_resp = (struct tlv_seg_resp *)(edl->data);
++	if (tlv_resp->result) {
+ 		bt_dev_err(hdev, "QCA TLV with error stat 0x%x rtype 0x%x (0x%x)",
+ 			   edl->cresp, edl->rtype, tlv_resp->result);
+-		err = -EIO;
+ 	}
+ 
+ out:
+@@ -264,8 +320,34 @@ out:
+ 	return err;
+ }
+ 
++static int qca_inject_cmd_complete_event(struct hci_dev *hdev)
++{
++	struct hci_event_hdr *hdr;
++	struct hci_ev_cmd_complete *evt;
++	struct sk_buff *skb;
++
++	skb = bt_skb_alloc(sizeof(*hdr) + sizeof(*evt) + 1, GFP_KERNEL);
++	if (!skb)
++		return -ENOMEM;
++
++	hdr = skb_put(skb, sizeof(*hdr));
++	hdr->evt = HCI_EV_CMD_COMPLETE;
++	hdr->plen = sizeof(*evt) + 1;
++
++	evt = skb_put(skb, sizeof(*evt));
++	evt->ncmd = 1;
++	evt->opcode = cpu_to_le16(QCA_HCI_CC_OPCODE);
++
++	skb_put_u8(skb, QCA_HCI_CC_SUCCESS);
++
++	hci_skb_pkt_type(skb) = HCI_EVENT_PKT;
++
++	return hci_recv_frame(hdev, skb);
++}
++
+ static int qca_download_firmware(struct hci_dev *hdev,
+-				  struct rome_config *config)
++				 struct qca_fw_config *config,
++				 enum qca_btsoc_type soc_type)
+ {
+ 	const struct firmware *fw;
+ 	const u8 *segment;
+@@ -280,7 +362,7 @@ static int qca_download_firmware(struct hci_dev *hdev,
+ 		return ret;
+ 	}
+ 
+-	qca_tlv_check_data(config, fw);
++	qca_tlv_check_data(config, fw, soc_type);
+ 
+ 	segment = fw->data;
+ 	remain = fw->size;
+@@ -292,21 +374,53 @@ static int qca_download_firmware(struct hci_dev *hdev,
+ 		remain -= segsize;
+ 		/* The last segment is always acked regardless download mode */
+ 		if (!remain || segsize < MAX_SIZE_PER_TLV_SEGMENT)
+-			config->dnld_mode = ROME_SKIP_EVT_NONE;
++			config->dnld_mode = QCA_SKIP_EVT_NONE;
+ 
+ 		ret = qca_tlv_send_segment(hdev, segsize, segment,
+-					    config->dnld_mode);
++					   config->dnld_mode, soc_type);
+ 		if (ret)
+-			break;
++			goto out;
+ 
+ 		segment += segsize;
+ 	}
+ 
++	/* Latest qualcomm chipsets are not sending a command complete event
++	 * for every fw packet sent. They only respond with a vendor specific
++	 * event for the last packet. This optimization in the chip will
++	 * decrease the BT in initialization time. Here we will inject a command
++	 * complete event to avoid a command timeout error message.
++	 */
++	if (config->dnld_type == QCA_SKIP_EVT_VSE_CC ||
++	    config->dnld_type == QCA_SKIP_EVT_VSE)
++		ret = qca_inject_cmd_complete_event(hdev);
++
++out:
+ 	release_firmware(fw);
+ 
+ 	return ret;
+ }
+ 
++static int qca_disable_soc_logging(struct hci_dev *hdev)
++{
++	struct sk_buff *skb;
++	u8 cmd[2];
++	int err;
++
++	cmd[0] = QCA_DISABLE_LOGGING_SUB_OP;
++	cmd[1] = 0x00;
++	skb = __hci_cmd_sync_ev(hdev, QCA_DISABLE_LOGGING, sizeof(cmd), cmd,
++				HCI_EV_CMD_COMPLETE, HCI_INIT_TIMEOUT);
++	if (IS_ERR(skb)) {
++		err = PTR_ERR(skb);
++		bt_dev_err(hdev, "QCA Failed to disable soc logging(%d)", err);
++		return err;
++	}
++
++	kfree_skb(skb);
++
++	return 0;
++}
++
+ int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+ {
+ 	struct sk_buff *skb;
+@@ -332,11 +446,12 @@ int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+ EXPORT_SYMBOL_GPL(qca_set_bdaddr_rome);
+ 
+ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+-		   enum qca_btsoc_type soc_type, u32 soc_ver)
++		   enum qca_btsoc_type soc_type, u32 soc_ver,
++		   const char *firmware_name)
+ {
+-	struct rome_config config;
++	struct qca_fw_config config;
+ 	int err;
+-	u8 rom_ver;
++	u8 rom_ver = 0;
+ 
+ 	bt_dev_dbg(hdev, "QCA setup on UART");
+ 
+@@ -344,7 +459,7 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+ 
+ 	/* Download rampatch file */
+ 	config.type = TLV_TYPE_PATCH;
+-	if (soc_type == QCA_WCN3990) {
++	if (qca_is_wcn399x(soc_type)) {
+ 		/* Firmware files to download are based on ROM version.
+ 		 * ROM version is derived from last two bytes of soc_ver.
+ 		 */
+@@ -352,12 +467,17 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+ 			    (soc_ver & 0x0000000f);
+ 		snprintf(config.fwname, sizeof(config.fwname),
+ 			 "qca/crbtfw%02x.tlv", rom_ver);
++	} else if (soc_type == QCA_QCA6390) {
++		rom_ver = ((soc_ver & 0x00000f00) >> 0x04) |
++			    (soc_ver & 0x0000000f);
++		snprintf(config.fwname, sizeof(config.fwname),
++			 "qca/htbtfw%02x.tlv", rom_ver);
+ 	} else {
+ 		snprintf(config.fwname, sizeof(config.fwname),
+ 			 "qca/rampatch_%08x.bin", soc_ver);
+ 	}
+ 
+-	err = qca_download_firmware(hdev, &config);
++	err = qca_download_firmware(hdev, &config, soc_type);
+ 	if (err < 0) {
+ 		bt_dev_err(hdev, "QCA Failed to download patch (%d)", err);
+ 		return err;
+@@ -368,19 +488,34 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+ 
+ 	/* Download NVM configuration */
+ 	config.type = TLV_TYPE_NVM;
+-	if (soc_type == QCA_WCN3990)
++	if (firmware_name)
++		snprintf(config.fwname, sizeof(config.fwname),
++			 "qca/%s", firmware_name);
++	else if (qca_is_wcn399x(soc_type))
+ 		snprintf(config.fwname, sizeof(config.fwname),
+ 			 "qca/crnv%02x.bin", rom_ver);
++	else if (soc_type == QCA_QCA6390)
++		snprintf(config.fwname, sizeof(config.fwname),
++			 "qca/htnv%02x.bin", rom_ver);
+ 	else
+ 		snprintf(config.fwname, sizeof(config.fwname),
+ 			 "qca/nvm_%08x.bin", soc_ver);
+ 
+-	err = qca_download_firmware(hdev, &config);
++	err = qca_download_firmware(hdev, &config, soc_type);
+ 	if (err < 0) {
+ 		bt_dev_err(hdev, "QCA Failed to download NVM (%d)", err);
+ 		return err;
+ 	}
+ 
++	/* QCA6390 does not need the SoC logging command during setup; skipping it
++	 * avoids a vendor-command timeout on this controller.
++	 */
++	if (soc_type >= QCA_WCN3991 && soc_type != QCA_QCA6390) {
++		err = qca_disable_soc_logging(hdev);
++		if (err < 0)
++			return err;
++	}
++
+ 	/* Perform HCI reset */
+ 	err = qca_send_reset(hdev);
+ 	if (err < 0) {
+@@ -394,6 +529,26 @@ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+ }
+ EXPORT_SYMBOL_GPL(qca_uart_setup);
+ 
++int qca_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
++{
++	struct sk_buff *skb;
++	int err;
++
++	skb = __hci_cmd_sync_ev(hdev, EDL_WRITE_BD_ADDR_OPCODE, 6, bdaddr,
++				HCI_EV_VENDOR, HCI_INIT_TIMEOUT);
++	if (IS_ERR(skb)) {
++		err = PTR_ERR(skb);
++		bt_dev_err(hdev, "QCA Change address cmd failed (%d)", err);
++		return err;
++	}
++
++	kfree_skb(skb);
++
++	return 0;
++}
++EXPORT_SYMBOL_GPL(qca_set_bdaddr);
++
++
+ MODULE_AUTHOR("Ben Young Tae Kim <ytkim@qca.qualcomm.com>");
+ MODULE_DESCRIPTION("Bluetooth support for Qualcomm Atheros family ver " VERSION);
+ MODULE_VERSION(VERSION);
+diff --git a/drivers/bluetooth/btqca.h b/drivers/bluetooth/btqca.h
+index 0c01f37..d81b74c 100644
+--- a/drivers/bluetooth/btqca.h
++++ b/drivers/bluetooth/btqca.h
+@@ -1,30 +1,20 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
+ /*
+  *  Bluetooth supports for Qualcomm Atheros ROME chips
+  *
+  *  Copyright (c) 2015 The Linux Foundation. All rights reserved.
+- *
+- *  This program is free software; you can redistribute it and/or modify
+- *  it under the terms of the GNU General Public License version 2
+- *  as published by the Free Software Foundation
+- *
+- *  This program is distributed in the hope that it will be useful,
+- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- *  GNU General Public License for more details.
+- *
+- *  You should have received a copy of the GNU General Public License
+- *  along with this program; if not, write to the Free Software
+- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+- *
+  */
+ 
+ #define EDL_PATCH_CMD_OPCODE		(0xFC00)
+ #define EDL_NVM_ACCESS_OPCODE		(0xFC0B)
++#define EDL_WRITE_BD_ADDR_OPCODE	(0xFC14)
+ #define EDL_PATCH_CMD_LEN		(1)
+ #define EDL_PATCH_VER_REQ_CMD		(0x19)
+ #define EDL_PATCH_TLV_REQ_CMD		(0x1E)
+ #define EDL_NVM_ACCESS_SET_REQ_CMD	(0x01)
+ #define MAX_SIZE_PER_TLV_SEGMENT	(243)
++#define QCA_PRE_SHUTDOWN_CMD		(0xFC08)
++#define QCA_DISABLE_LOGGING		(0xFC17)
+ 
+ #define EDL_CMD_REQ_RES_EVT		(0x00)
+ #define EDL_PATCH_VER_RES_EVT		(0x19)
+@@ -33,6 +23,7 @@
+ #define EDL_CMD_EXE_STATUS_EVT		(0x00)
+ #define EDL_SET_BAUDRATE_RSP_EVT	(0x92)
+ #define EDL_NVM_ACCESS_CODE_EVT		(0x0B)
++#define QCA_DISABLE_LOGGING_SUB_OP	(0x14)
+ 
+ #define EDL_TAG_ID_HCI			(17)
+ #define EDL_TAG_ID_DEEP_SLEEP		(27)
+@@ -40,7 +31,10 @@
+ #define QCA_WCN3990_POWERON_PULSE	0xFC
+ #define QCA_WCN3990_POWEROFF_PULSE	0xC0
+ 
+-enum qca_bardrate {
++#define QCA_HCI_CC_OPCODE		0xFC00
++#define QCA_HCI_CC_SUCCESS		0x00
++
++enum qca_baudrate {
+ 	QCA_BAUDRATE_115200 	= 0,
+ 	QCA_BAUDRATE_57600,
+ 	QCA_BAUDRATE_38400,
+@@ -64,35 +58,36 @@ enum qca_bardrate {
+ 	QCA_BAUDRATE_RESERVED
+ };
+ 
+-enum rome_tlv_dnld_mode {
+-	ROME_SKIP_EVT_NONE,
+-	ROME_SKIP_EVT_VSE,
+-	ROME_SKIP_EVT_CC,
+-	ROME_SKIP_EVT_VSE_CC
++enum qca_tlv_dnld_mode {
++	QCA_SKIP_EVT_NONE,
++	QCA_SKIP_EVT_VSE,
++	QCA_SKIP_EVT_CC,
++	QCA_SKIP_EVT_VSE_CC
+ };
+ 
+-enum rome_tlv_type {
++enum qca_tlv_type {
+ 	TLV_TYPE_PATCH = 1,
+ 	TLV_TYPE_NVM
+ };
+ 
+-struct rome_config {
++struct qca_fw_config {
+ 	u8 type;
+ 	char fwname[64];
+ 	uint8_t user_baud_rate;
+-	enum rome_tlv_dnld_mode dnld_mode;
++	enum qca_tlv_dnld_mode dnld_mode;
++	enum qca_tlv_dnld_mode dnld_type;
+ };
+ 
+ struct edl_event_hdr {
+ 	__u8 cresp;
+ 	__u8 rtype;
+-	__u8 data[0];
++	__u8 data[];
+ } __packed;
+ 
+-struct rome_version {
++struct qca_btsoc_version {
+ 	__le32 product_id;
+ 	__le16 patch_ver;
+-	__le16 rome_ver;
++	__le16 rom_ver;
+ 	__le32 soc_id;
+ } __packed;
+ 
+@@ -119,28 +114,39 @@ struct tlv_type_nvm {
+ 	__le16 tag_len;
+ 	__le32 reserve1;
+ 	__le32 reserve2;
+-	__u8   data[0];
++	__u8   data[];
+ } __packed;
+ 
+ struct tlv_type_hdr {
+ 	__le32 type_len;
+-	__u8   data[0];
++	__u8   data[];
+ } __packed;
+ 
+ enum qca_btsoc_type {
+ 	QCA_INVALID = -1,
+ 	QCA_AR3002,
+ 	QCA_ROME,
+-	QCA_WCN3990
++	QCA_WCN3990,
++	QCA_WCN3998,
++	QCA_WCN3991,
++	QCA_QCA6390,
+ };
+ 
+ #if IS_ENABLED(CONFIG_BT_QCA)
+ 
+ int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr);
+ int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+-		   enum qca_btsoc_type soc_type, u32 soc_ver);
+-int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version);
+-
++		   enum qca_btsoc_type soc_type, u32 soc_ver,
++		   const char *firmware_name);
++int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version,
++			 enum qca_btsoc_type);
++int qca_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr);
++int qca_send_pre_shutdown_cmd(struct hci_dev *hdev);
++static inline bool qca_is_wcn399x(enum qca_btsoc_type soc_type)
++{
++	return soc_type == QCA_WCN3990 || soc_type == QCA_WCN3991 ||
++	       soc_type == QCA_WCN3998;
++}
+ #else
+ 
+ static inline int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+@@ -149,14 +155,30 @@ static inline int qca_set_bdaddr_rome(struct hci_dev *hdev, const bdaddr_t *bdad
+ }
+ 
+ static inline int qca_uart_setup(struct hci_dev *hdev, uint8_t baudrate,
+-				 enum qca_btsoc_type soc_type, u32 soc_ver)
++				 enum qca_btsoc_type soc_type, u32 soc_ver,
++				 const char *firmware_name)
++{
++	return -EOPNOTSUPP;
++}
++
++static inline int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version,
++				       enum qca_btsoc_type)
+ {
+ 	return -EOPNOTSUPP;
+ }
+ 
+-static inline int qca_read_soc_version(struct hci_dev *hdev, u32 *soc_version)
++static inline int qca_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+ {
+ 	return -EOPNOTSUPP;
+ }
+ 
++static inline bool qca_is_wcn399x(enum qca_btsoc_type soc_type)
++{
++	return false;
++}
++
++static inline int qca_send_pre_shutdown_cmd(struct hci_dev *hdev)
++{
++	return -EOPNOTSUPP;
++}
+ #endif
+diff --git a/drivers/bluetooth/hci_ldisc.c b/drivers/bluetooth/hci_ldisc.c
+index efeb813..09d44ee 100644
+--- a/drivers/bluetooth/hci_ldisc.c
++++ b/drivers/bluetooth/hci_ldisc.c
+@@ -269,10 +269,20 @@ static int hci_uart_open(struct hci_dev *hdev)
+ /* Close device */
+ static int hci_uart_close(struct hci_dev *hdev)
+ {
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++
+ 	BT_DBG("hdev %p", hdev);
+ 
+ 	hci_uart_flush(hdev);
+ 	hdev->flush = NULL;
++
++#ifdef CONFIG_BT_HCIUART_QCA
++	/* elish: power the QCA6390 down when the adapter is powered off, so the
++	 * next open starts from a freshly powered chip (qca_setup re-downloads
++	 * the firmware thanks to HCI_QUIRK_NON_PERSISTENT_SETUP). */
++	if (hu && hu->proto && hu->proto->id == HCI_UART_QCA && !hu->serdev)
++		qca_ldisc_power_off();
++#endif
+ 	return 0;
+ }
+ 
+diff --git a/drivers/bluetooth/hci_qca.c b/drivers/bluetooth/hci_qca.c
+index f96e58d..277f4ee 100644
+--- a/drivers/bluetooth/hci_qca.c
++++ b/drivers/bluetooth/hci_qca.c
+@@ -1,3 +1,4 @@
++// SPDX-License-Identifier: GPL-2.0-only
+ /*
+  *  Bluetooth Software UART Qualcomm protocol
+  *
+@@ -12,34 +13,25 @@
+  *  Written by Ohad Ben-Cohen <ohad@bencohen.org>
+  *  which was in turn based on hci_h4.c, which was written
+  *  by Maxim Krasnyansky and Marcel Holtmann.
+- *
+- *  This program is free software; you can redistribute it and/or modify
+- *  it under the terms of the GNU General Public License version 2
+- *  as published by the Free Software Foundation
+- *
+- *  This program is distributed in the hope that it will be useful,
+- *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- *  GNU General Public License for more details.
+- *
+- *  You should have received a copy of the GNU General Public License
+- *  along with this program; if not, write to the Free Software
+- *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
+- *
+  */
+ 
+ #include <linux/kernel.h>
+ #include <linux/clk.h>
++#include <linux/completion.h>
+ #include <linux/debugfs.h>
+ #include <linux/delay.h>
++#include <linux/devcoredump.h>
+ #include <linux/device.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
+ #include <linux/of_device.h>
++#include <linux/acpi.h>
+ #include <linux/platform_device.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/serdev.h>
++#include <linux/mutex.h>
++#include <asm/unaligned.h>
+ 
+ #include <net/bluetooth/bluetooth.h>
+ #include <net/bluetooth/hci_core.h>
+@@ -47,22 +39,50 @@
+ #include "hci_uart.h"
+ #include "btqca.h"
+ 
++/* bluetooth-power.c (built-in): powers the QCA6390 on/off via regulators and GPIOs */
++extern int bt_power_set(int on);
++
+ /* HCI_IBS protocol messages */
+ #define HCI_IBS_SLEEP_IND	0xFE
+ #define HCI_IBS_WAKE_IND	0xFD
+ #define HCI_IBS_WAKE_ACK	0xFC
+ #define HCI_MAX_IBS_SIZE	10
+ 
+-/* Controller states */
+-#define STATE_IN_BAND_SLEEP_ENABLED	1
+-
+ #define IBS_WAKE_RETRANS_TIMEOUT_MS	100
+-#define IBS_TX_IDLE_TIMEOUT_MS		2000
+-#define BAUDRATE_SETTLE_TIMEOUT_MS	300
++#define IBS_BTSOC_TX_IDLE_TIMEOUT_MS	200
++#define IBS_HOST_TX_IDLE_TIMEOUT_MS	2000
++#define CMD_TRANS_TIMEOUT_MS		100
++#define MEMDUMP_TIMEOUT_MS		8000
+ 
+ /* susclk rate */
+ #define SUSCLK_RATE_32KHZ	32768
+ 
++/* Controller debug log header */
++#define QCA_DEBUG_HANDLE	0x2EDC
++
++/* max retry count when init fails */
++#define MAX_INIT_RETRIES 3
++
++/* Controller dump header */
++#define QCA_SSR_DUMP_HANDLE		0x0108
++#define QCA_DUMP_PACKET_SIZE		255
++#define QCA_LAST_SEQUENCE_NUM		0xFFFF
++#define QCA_CRASHBYTE_PACKET_LEN	1096
++#define QCA_MEMDUMP_BYTE		0xFB
++
++enum qca_flags {
++	QCA_IBS_ENABLED,
++	QCA_DROP_VENDOR_EVENT,
++	QCA_SUSPENDING,
++	QCA_MEMDUMP_COLLECTION,
++	QCA_HW_ERROR_EVENT,
++	QCA_SSR_TRIGGERED
++};
++
++enum qca_capabilities {
++	QCA_CAP_WIDEBAND_SPEECH = BIT(0),
++};
++
+ /* HCI_IBS transmit side sleep protocol states */
+ enum tx_ibs_states {
+ 	HCI_IBS_TX_ASLEEP,
+@@ -85,15 +105,46 @@ enum hci_ibs_clock_state_vote {
+ 	HCI_IBS_RX_VOTE_CLOCK_OFF,
+ };
+ 
++/* Controller memory dump states */
++enum qca_memdump_states {
++	QCA_MEMDUMP_IDLE,
++	QCA_MEMDUMP_COLLECTING,
++	QCA_MEMDUMP_COLLECTED,
++	QCA_MEMDUMP_TIMEOUT,
++};
++
++struct qca_memdump_data {
++	char *memdump_buf_head;
++	char *memdump_buf_tail;
++	u32 current_seq_no;
++	u32 received_dump;
++	u32 ram_dump_size;
++};
++
++struct qca_memdump_event_hdr {
++	__u8    evt;
++	__u8    plen;
++	__u16   opcode;
++	__u16   seq_no;
++	__u8    reserved;
++} __packed;
++
++
++struct qca_dump_size {
++	u32 dump_size;
++} __packed;
++
+ struct qca_data {
+ 	struct hci_uart *hu;
+ 	struct sk_buff *rx_skb;
+ 	struct sk_buff_head txq;
+ 	struct sk_buff_head tx_wait_q;	/* HCI_IBS wait queue	*/
++	struct sk_buff_head rx_memdump_q;	/* Memdump wait queue	*/
+ 	spinlock_t hci_ibs_lock;	/* HCI_IBS state lock	*/
+ 	u8 tx_ibs_state;	/* HCI_IBS transmit side power state*/
+ 	u8 rx_ibs_state;	/* HCI_IBS receive side power state */
+ 	bool tx_vote;		/* Clock must be on for TX */
++	bool in_boot;		/* ldisc power-on window: drop UART noise */
+ 	bool rx_vote;		/* Clock must be on for RX */
+ 	struct timer_list tx_idle_timer;
+ 	u32 tx_idle_delay;
+@@ -104,7 +155,14 @@ struct qca_data {
+ 	struct work_struct ws_awake_device;
+ 	struct work_struct ws_rx_vote_off;
+ 	struct work_struct ws_tx_vote_off;
++	struct work_struct ctrl_memdump_evt;
++	struct delayed_work ctrl_memdump_timeout;
++	struct qca_memdump_data *qca_memdump;
+ 	unsigned long flags;
++	struct completion drop_ev_comp;
++	wait_queue_head_t suspend_wait_q;
++	enum qca_memdump_states memdump_state;
++	struct mutex hci_memdump_lock;
+ 
+ 	/* For debugging purpose */
+ 	u64 ibs_sent_wacks;
+@@ -135,15 +193,14 @@ enum qca_speed_type {
+  */
+ struct qca_vreg {
+ 	const char *name;
+-	unsigned int min_uV;
+-	unsigned int max_uV;
+ 	unsigned int load_uA;
+ };
+ 
+-struct qca_vreg_data {
++struct qca_device_data {
+ 	enum qca_btsoc_type soc_type;
+ 	struct qca_vreg *vregs;
+ 	size_t num_vregs;
++	uint32_t capabilities;
+ };
+ 
+ /*
+@@ -151,8 +208,8 @@ struct qca_vreg_data {
+  */
+ struct qca_power {
+ 	struct device *dev;
+-	const struct qca_vreg_data *vreg_data;
+ 	struct regulator_bulk_data *vreg_bulk;
++	int num_vregs;
+ 	bool vregs_on;
+ };
+ 
+@@ -164,10 +221,41 @@ struct qca_serdev {
+ 	struct qca_power *bt_power;
+ 	u32 init_speed;
+ 	u32 oper_speed;
++	const char *firmware_name;
+ };
+ 
+-static int qca_power_setup(struct hci_uart *hu, bool on);
++static int qca_regulator_enable(struct qca_serdev *qcadev);
++static void qca_regulator_disable(struct qca_serdev *qcadev);
+ static void qca_power_shutdown(struct hci_uart *hu);
++static int qca_power_off(struct hci_dev *hdev);
++static void qca_controller_memdump(struct work_struct *work);
++
++static enum qca_btsoc_type qca_soc_type(struct hci_uart *hu)
++{
++	enum qca_btsoc_type soc_type;
++
++	if (hu->serdev) {
++		struct qca_serdev *qsd = serdev_device_get_drvdata(hu->serdev);
++
++		soc_type = qsd->btsoc_type;
++	} else {
++		/* elish: the line-discipline path is used for the on-board QCA6390 */
++		soc_type = QCA_QCA6390;
++	}
++
++	return soc_type;
++}
++
++static const char *qca_get_firmware_name(struct hci_uart *hu)
++{
++	if (hu->serdev) {
++		struct qca_serdev *qsd = serdev_device_get_drvdata(hu->serdev);
++
++		return qsd->firmware_name;
++	} else {
++		return NULL;
++	}
++}
+ 
+ static void __serial_clock_on(struct tty_struct *tty)
+ {
+@@ -207,25 +295,21 @@ static void serial_clock_vote(unsigned long vote, struct hci_uart *hu)
+ 	case HCI_IBS_TX_VOTE_CLOCK_ON:
+ 		qca->tx_vote = true;
+ 		qca->tx_votes_on++;
+-		new_vote = true;
+ 		break;
+ 
+ 	case HCI_IBS_RX_VOTE_CLOCK_ON:
+ 		qca->rx_vote = true;
+ 		qca->rx_votes_on++;
+-		new_vote = true;
+ 		break;
+ 
+ 	case HCI_IBS_TX_VOTE_CLOCK_OFF:
+ 		qca->tx_vote = false;
+ 		qca->tx_votes_off++;
+-		new_vote = qca->rx_vote | qca->tx_vote;
+ 		break;
+ 
+ 	case HCI_IBS_RX_VOTE_CLOCK_OFF:
+ 		qca->rx_vote = false;
+ 		qca->rx_votes_off++;
+-		new_vote = qca->rx_vote | qca->tx_vote;
+ 		break;
+ 
+ 	default:
+@@ -233,6 +317,8 @@ static void serial_clock_vote(unsigned long vote, struct hci_uart *hu)
+ 		return;
+ 	}
+ 
++	new_vote = qca->rx_vote | qca->tx_vote;
++
+ 	if (new_vote != old_vote) {
+ 		if (new_vote)
+ 			__serial_clock_on(hu->tty);
+@@ -286,13 +372,14 @@ static void qca_wq_awake_device(struct work_struct *work)
+ 					    ws_awake_device);
+ 	struct hci_uart *hu = qca->hu;
+ 	unsigned long retrans_delay;
++	unsigned long flags;
+ 
+ 	BT_DBG("hu %p wq awake device", hu);
+ 
+ 	/* Vote for serial clock */
+ 	serial_clock_vote(HCI_IBS_TX_VOTE_CLOCK_ON, hu);
+ 
+-	spin_lock(&qca->hci_ibs_lock);
++	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
+ 
+ 	/* Send wake indication to device */
+ 	if (send_hci_ibs_cmd(HCI_IBS_WAKE_IND, hu) < 0)
+@@ -304,7 +391,7 @@ static void qca_wq_awake_device(struct work_struct *work)
+ 	retrans_delay = msecs_to_jiffies(qca->wake_retrans);
+ 	mod_timer(&qca->wake_retrans_timer, jiffies + retrans_delay);
+ 
+-	spin_unlock(&qca->hci_ibs_lock);
++	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
+ 
+ 	/* Actually send the packets */
+ 	hci_uart_tx_wakeup(hu);
+@@ -315,12 +402,13 @@ static void qca_wq_awake_rx(struct work_struct *work)
+ 	struct qca_data *qca = container_of(work, struct qca_data,
+ 					    ws_awake_rx);
+ 	struct hci_uart *hu = qca->hu;
++	unsigned long flags;
+ 
+ 	BT_DBG("hu %p wq awake rx", hu);
+ 
+ 	serial_clock_vote(HCI_IBS_RX_VOTE_CLOCK_ON, hu);
+ 
+-	spin_lock(&qca->hci_ibs_lock);
++	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
+ 	qca->rx_ibs_state = HCI_IBS_RX_AWAKE;
+ 
+ 	/* Always acknowledge device wake up,
+@@ -331,7 +419,7 @@ static void qca_wq_awake_rx(struct work_struct *work)
+ 
+ 	qca->ibs_sent_wacks++;
+ 
+-	spin_unlock(&qca->hci_ibs_lock);
++	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
+ 
+ 	/* Actually send the packets */
+ 	hci_uart_tx_wakeup(hu);
+@@ -390,8 +478,6 @@ static void hci_ibs_tx_idle_timeout(struct timer_list *t)
+ 
+ 	case HCI_IBS_TX_ASLEEP:
+ 	case HCI_IBS_TX_WAKING:
+-		/* Fall through */
+-
+ 	default:
+ 		BT_ERR("Spurious timeout tx state %d", qca->tx_ibs_state);
+ 		break;
+@@ -413,6 +499,12 @@ static void hci_ibs_wake_retrans_timeout(struct timer_list *t)
+ 	spin_lock_irqsave_nested(&qca->hci_ibs_lock,
+ 				 flags, SINGLE_DEPTH_NESTING);
+ 
++	/* Don't retransmit the HCI_IBS_WAKE_IND when suspending. */
++	if (test_bit(QCA_SUSPENDING, &qca->flags)) {
++		spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
++		return;
++	}
++
+ 	switch (qca->tx_ibs_state) {
+ 	case HCI_IBS_TX_WAKING:
+ 		/* No WAKE_ACK, retransmit WAKE */
+@@ -428,8 +520,6 @@ static void hci_ibs_wake_retrans_timeout(struct timer_list *t)
+ 
+ 	case HCI_IBS_TX_ASLEEP:
+ 	case HCI_IBS_TX_AWAKE:
+-		/* Fall through */
+-
+ 	default:
+ 		BT_ERR("Spurious timeout tx state %d", qca->tx_ibs_state);
+ 		break;
+@@ -441,12 +531,33 @@ static void hci_ibs_wake_retrans_timeout(struct timer_list *t)
+ 		hci_uart_tx_wakeup(hu);
+ }
+ 
++
++static void qca_controller_memdump_timeout(struct work_struct *work)
++{
++	struct qca_data *qca = container_of(work, struct qca_data,
++					ctrl_memdump_timeout.work);
++	struct hci_uart *hu = qca->hu;
++
++	mutex_lock(&qca->hci_memdump_lock);
++	if (test_bit(QCA_MEMDUMP_COLLECTION, &qca->flags)) {
++		qca->memdump_state = QCA_MEMDUMP_TIMEOUT;
++		if (!test_bit(QCA_HW_ERROR_EVENT, &qca->flags)) {
++			/* Inject hw error event to reset the device
++			 * and driver.
++			 */
++			hci_reset_dev(hu->hdev);
++		}
++	}
++
++	mutex_unlock(&qca->hci_memdump_lock);
++}
++
++
+ /* Initialize protocol */
+ static int qca_open(struct hci_uart *hu)
+ {
+ 	struct qca_serdev *qcadev;
+ 	struct qca_data *qca;
+-	int ret;
+ 
+ 	BT_DBG("hu %p qca_open", hu);
+ 
+@@ -459,7 +570,9 @@ static int qca_open(struct hci_uart *hu)
+ 
+ 	skb_queue_head_init(&qca->txq);
+ 	skb_queue_head_init(&qca->tx_wait_q);
++	skb_queue_head_init(&qca->rx_memdump_q);
+ 	spin_lock_init(&qca->hci_ibs_lock);
++	mutex_init(&qca->hci_memdump_lock);
+ 	qca->workqueue = alloc_ordered_workqueue("qca_wq", 0);
+ 	if (!qca->workqueue) {
+ 		BT_ERR("QCA Workqueue not initialized properly");
+@@ -471,63 +584,37 @@ static int qca_open(struct hci_uart *hu)
+ 	INIT_WORK(&qca->ws_awake_device, qca_wq_awake_device);
+ 	INIT_WORK(&qca->ws_rx_vote_off, qca_wq_serial_rx_clock_vote_off);
+ 	INIT_WORK(&qca->ws_tx_vote_off, qca_wq_serial_tx_clock_vote_off);
++	INIT_WORK(&qca->ctrl_memdump_evt, qca_controller_memdump);
++	INIT_DELAYED_WORK(&qca->ctrl_memdump_timeout,
++			  qca_controller_memdump_timeout);
++	init_waitqueue_head(&qca->suspend_wait_q);
+ 
+ 	qca->hu = hu;
++	init_completion(&qca->drop_ev_comp);
+ 
+ 	/* Assume we start with both sides asleep -- extra wakes OK */
+ 	qca->tx_ibs_state = HCI_IBS_TX_ASLEEP;
+ 	qca->rx_ibs_state = HCI_IBS_RX_ASLEEP;
+ 
+-	/* clocks actually on, but we start votes off */
+-	qca->tx_vote = false;
+-	qca->rx_vote = false;
+-	qca->flags = 0;
+-
+-	qca->ibs_sent_wacks = 0;
+-	qca->ibs_sent_slps = 0;
+-	qca->ibs_sent_wakes = 0;
+-	qca->ibs_recv_wacks = 0;
+-	qca->ibs_recv_slps = 0;
+-	qca->ibs_recv_wakes = 0;
+ 	qca->vote_last_jif = jiffies;
+-	qca->vote_on_ms = 0;
+-	qca->vote_off_ms = 0;
+-	qca->votes_on = 0;
+-	qca->votes_off = 0;
+-	qca->tx_votes_on = 0;
+-	qca->tx_votes_off = 0;
+-	qca->rx_votes_on = 0;
+-	qca->rx_votes_off = 0;
+ 
+ 	hu->priv = qca;
+ 
+ 	if (hu->serdev) {
+-		serdev_device_open(hu->serdev);
+-
+ 		qcadev = serdev_device_get_drvdata(hu->serdev);
+-		if (qcadev->btsoc_type != QCA_WCN3990) {
+-			gpiod_set_value_cansleep(qcadev->bt_en, 1);
+-			/* Controller needs time to bootup. */
+-			msleep(150);
+-		} else {
++
++		if (qca_is_wcn399x(qcadev->btsoc_type))
+ 			hu->init_speed = qcadev->init_speed;
++
++		if (qcadev->oper_speed)
+ 			hu->oper_speed = qcadev->oper_speed;
+-			ret = qca_power_setup(hu, true);
+-			if (ret) {
+-				destroy_workqueue(qca->workqueue);
+-				kfree_skb(qca->rx_skb);
+-				hu->priv = NULL;
+-				kfree(qca);
+-				return ret;
+-			}
+-		}
+ 	}
+ 
+ 	timer_setup(&qca->wake_retrans_timer, hci_ibs_wake_retrans_timeout, 0);
+ 	qca->wake_retrans = IBS_WAKE_RETRANS_TIMEOUT_MS;
+ 
+ 	timer_setup(&qca->tx_idle_timer, hci_ibs_tx_idle_timeout, 0);
+-	qca->tx_idle_delay = IBS_TX_IDLE_TIMEOUT_MS;
++	qca->tx_idle_delay = IBS_HOST_TX_IDLE_TIMEOUT_MS;
+ 
+ 	BT_DBG("HCI_UART_QCA open, tx_idle_delay=%u, wake_retrans=%u",
+ 	       qca->tx_idle_delay, qca->wake_retrans);
+@@ -597,7 +684,6 @@ static int qca_flush(struct hci_uart *hu)
+ /* Close protocol */
+ static int qca_close(struct hci_uart *hu)
+ {
+-	struct qca_serdev *qcadev;
+ 	struct qca_data *qca = hu->priv;
+ 
+ 	BT_DBG("hu %p qca close", hu);
+@@ -606,21 +692,12 @@ static int qca_close(struct hci_uart *hu)
+ 
+ 	skb_queue_purge(&qca->tx_wait_q);
+ 	skb_queue_purge(&qca->txq);
++	skb_queue_purge(&qca->rx_memdump_q);
+ 	del_timer(&qca->tx_idle_timer);
+ 	del_timer(&qca->wake_retrans_timer);
+ 	destroy_workqueue(qca->workqueue);
+ 	qca->hu = NULL;
+ 
+-	if (hu->serdev) {
+-		qcadev = serdev_device_get_drvdata(hu->serdev);
+-		if (qcadev->btsoc_type == QCA_WCN3990)
+-			qca_power_shutdown(hu);
+-		else
+-			gpiod_set_value_cansleep(qcadev->bt_en, 0);
+-
+-		serdev_device_close(hu->serdev);
+-	}
+-
+ 	kfree_skb(qca->rx_skb);
+ 
+ 	hu->priv = NULL;
+@@ -643,6 +720,12 @@ static void device_want_to_wakeup(struct hci_uart *hu)
+ 
+ 	qca->ibs_recv_wakes++;
+ 
++	/* Don't wake the rx up when suspending. */
++	if (test_bit(QCA_SUSPENDING, &qca->flags)) {
++		spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
++		return;
++	}
++
+ 	switch (qca->rx_ibs_state) {
+ 	case HCI_IBS_RX_ASLEEP:
+ 		/* Make sure clock is on - we may have turned clock off since
+@@ -683,7 +766,7 @@ static void device_want_to_sleep(struct hci_uart *hu)
+ 	unsigned long flags;
+ 	struct qca_data *qca = hu->priv;
+ 
+-	BT_DBG("hu %p want to sleep", hu);
++	BT_DBG("hu %p want to sleep in %d state", hu, qca->rx_ibs_state);
+ 
+ 	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
+ 
+@@ -698,7 +781,7 @@ static void device_want_to_sleep(struct hci_uart *hu)
+ 		break;
+ 
+ 	case HCI_IBS_RX_ASLEEP:
+-		/* Fall through */
++		break;
+ 
+ 	default:
+ 		/* Any other state is illegal */
+@@ -707,6 +790,8 @@ static void device_want_to_sleep(struct hci_uart *hu)
+ 		break;
+ 	}
+ 
++	wake_up_interruptible(&qca->suspend_wait_q);
++
+ 	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
+ }
+ 
+@@ -724,6 +809,12 @@ static void device_woke_up(struct hci_uart *hu)
+ 
+ 	qca->ibs_recv_wacks++;
+ 
++	/* Don't react to the wake-up-acknowledgment when suspending. */
++	if (test_bit(QCA_SUSPENDING, &qca->flags)) {
++		spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
++		return;
++	}
++
+ 	switch (qca->tx_ibs_state) {
+ 	case HCI_IBS_TX_AWAKE:
+ 		/* Expect one if we send 2 WAKEs */
+@@ -744,8 +835,6 @@ static void device_woke_up(struct hci_uart *hu)
+ 		break;
+ 
+ 	case HCI_IBS_TX_ASLEEP:
+-		/* Fall through */
+-
+ 	default:
+ 		BT_ERR("Received HCI_IBS_WAKE_ACK in tx state %d",
+ 		       qca->tx_ibs_state);
+@@ -769,19 +858,29 @@ static int qca_enqueue(struct hci_uart *hu, struct sk_buff *skb)
+ 	BT_DBG("hu %p qca enq skb %p tx_ibs_state %d", hu, skb,
+ 	       qca->tx_ibs_state);
+ 
++	if (test_bit(QCA_SSR_TRIGGERED, &qca->flags)) {
++		/* As SSR is in progress, ignore the packets */
++		bt_dev_dbg(hu->hdev, "SSR is in progress");
++		kfree_skb(skb);
++		return 0;
++	}
++
+ 	/* Prepend skb with frame type */
+ 	memcpy(skb_push(skb, 1), &hci_skb_pkt_type(skb), 1);
+ 
++	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
++
+ 	/* Don't go to sleep in middle of patch download or
+ 	 * Out-Of-Band(GPIOs control) sleep is selected.
++	 * Don't wake the device up when suspending.
+ 	 */
+-	if (!test_bit(STATE_IN_BAND_SLEEP_ENABLED, &qca->flags)) {
++	if (!test_bit(QCA_IBS_ENABLED, &qca->flags) ||
++	    test_bit(QCA_SUSPENDING, &qca->flags)) {
+ 		skb_queue_tail(&qca->txq, skb);
++		spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
+ 		return 0;
+ 	}
+ 
+-	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
+-
+ 	/* Act according to current state */
+ 	switch (qca->tx_ibs_state) {
+ 	case HCI_IBS_TX_AWAKE:
+@@ -855,6 +954,233 @@ static int qca_ibs_wake_ack(struct hci_dev *hdev, struct sk_buff *skb)
+ 	return 0;
+ }
+ 
++static int qca_recv_acl_data(struct hci_dev *hdev, struct sk_buff *skb)
++{
++	/* We receive debug logs from chip as an ACL packets.
++	 * Instead of sending the data to ACL to decode the
++	 * received data, we are pushing them to the above layers
++	 * as a diagnostic packet.
++	 */
++	if (get_unaligned_le16(skb->data) == QCA_DEBUG_HANDLE)
++		return hci_recv_diag(hdev, skb);
++
++	return hci_recv_frame(hdev, skb);
++}
++
++static void qca_controller_memdump(struct work_struct *work)
++{
++	struct qca_data *qca = container_of(work, struct qca_data,
++					    ctrl_memdump_evt);
++	struct hci_uart *hu = qca->hu;
++	struct sk_buff *skb;
++	struct qca_memdump_event_hdr *cmd_hdr;
++	struct qca_memdump_data *qca_memdump = qca->qca_memdump;
++	struct qca_dump_size *dump;
++	char *memdump_buf;
++	char nullBuff[QCA_DUMP_PACKET_SIZE] = { 0 };
++	u16 seq_no;
++	u32 dump_size;
++	u32 rx_size;
++	enum qca_btsoc_type soc_type = qca_soc_type(hu);
++
++	while ((skb = skb_dequeue(&qca->rx_memdump_q))) {
++
++		mutex_lock(&qca->hci_memdump_lock);
++		/* Skip processing the received packets if timeout detected
++		 * or memdump collection completed.
++		 */
++		if (qca->memdump_state == QCA_MEMDUMP_TIMEOUT ||
++		    qca->memdump_state == QCA_MEMDUMP_COLLECTED) {
++			mutex_unlock(&qca->hci_memdump_lock);
++			return;
++		}
++
++		if (!qca_memdump) {
++			qca_memdump = kzalloc(sizeof(struct qca_memdump_data),
++					      GFP_ATOMIC);
++			if (!qca_memdump) {
++				mutex_unlock(&qca->hci_memdump_lock);
++				return;
++			}
++
++			qca->qca_memdump = qca_memdump;
++		}
++
++		qca->memdump_state = QCA_MEMDUMP_COLLECTING;
++		cmd_hdr = (void *) skb->data;
++		seq_no = __le16_to_cpu(cmd_hdr->seq_no);
++		skb_pull(skb, sizeof(struct qca_memdump_event_hdr));
++
++		if (!seq_no) {
++
++			/* This is the first frame of memdump packet from
++			 * the controller, Disable IBS to recevie dump
++			 * with out any interruption, ideally time required for
++			 * the controller to send the dump is 8 seconds. let us
++			 * start timer to handle this asynchronous activity.
++			 */
++			clear_bit(QCA_IBS_ENABLED, &qca->flags);
++			set_bit(QCA_MEMDUMP_COLLECTION, &qca->flags);
++			dump = (void *) skb->data;
++			dump_size = __le32_to_cpu(dump->dump_size);
++			if (!(dump_size)) {
++				bt_dev_err(hu->hdev, "Rx invalid memdump size");
++				kfree_skb(skb);
++				mutex_unlock(&qca->hci_memdump_lock);
++				return;
++			}
++
++			bt_dev_info(hu->hdev, "QCA collecting dump of size:%u",
++				    dump_size);
++			queue_delayed_work(qca->workqueue,
++					   &qca->ctrl_memdump_timeout,
++					   msecs_to_jiffies(MEMDUMP_TIMEOUT_MS)
++					  );
++
++			skb_pull(skb, sizeof(dump_size));
++			memdump_buf = vmalloc(dump_size);
++			qca_memdump->ram_dump_size = dump_size;
++			qca_memdump->memdump_buf_head = memdump_buf;
++			qca_memdump->memdump_buf_tail = memdump_buf;
++		}
++
++		memdump_buf = qca_memdump->memdump_buf_tail;
++
++		/* If sequence no 0 is missed then there is no point in
++		 * accepting the other sequences.
++		 */
++		if (!memdump_buf) {
++			bt_dev_err(hu->hdev, "QCA: Discarding other packets");
++			kfree(qca_memdump);
++			kfree_skb(skb);
++			qca->qca_memdump = NULL;
++			mutex_unlock(&qca->hci_memdump_lock);
++			return;
++		}
++
++		/* There could be chance of missing some packets from
++		 * the controller. In such cases let us store the dummy
++		 * packets in the buffer.
++		 */
++		/* For QCA6390, controller does not lost packets but
++		 * sequence number field of packat sometimes has error
++		 * bits, so skip this checking for missing packet.
++		 */
++		while ((seq_no > qca_memdump->current_seq_no + 1) &&
++		       (soc_type != QCA_QCA6390) &&
++		       seq_no != QCA_LAST_SEQUENCE_NUM) {
++			bt_dev_err(hu->hdev, "QCA controller missed packet:%d",
++				   qca_memdump->current_seq_no);
++			rx_size = qca_memdump->received_dump;
++			rx_size += QCA_DUMP_PACKET_SIZE;
++			if (rx_size > qca_memdump->ram_dump_size) {
++				bt_dev_err(hu->hdev,
++					   "QCA memdump received %d, no space for missed packet",
++					   qca_memdump->received_dump);
++				break;
++			}
++			memcpy(memdump_buf, nullBuff, QCA_DUMP_PACKET_SIZE);
++			memdump_buf = memdump_buf + QCA_DUMP_PACKET_SIZE;
++			qca_memdump->received_dump += QCA_DUMP_PACKET_SIZE;
++			qca_memdump->current_seq_no++;
++		}
++
++		rx_size = qca_memdump->received_dump + skb->len;
++		if (rx_size <= qca_memdump->ram_dump_size) {
++			if ((seq_no != QCA_LAST_SEQUENCE_NUM) &&
++			    (seq_no != qca_memdump->current_seq_no))
++				bt_dev_err(hu->hdev,
++					   "QCA memdump unexpected packet %d",
++					   seq_no);
++			bt_dev_dbg(hu->hdev,
++				   "QCA memdump packet %d with length %d",
++				   seq_no, skb->len);
++			memcpy(memdump_buf, (unsigned char *)skb->data,
++			       skb->len);
++			memdump_buf = memdump_buf + skb->len;
++			qca_memdump->memdump_buf_tail = memdump_buf;
++			qca_memdump->current_seq_no = seq_no + 1;
++			qca_memdump->received_dump += skb->len;
++		} else {
++			bt_dev_err(hu->hdev,
++				   "QCA memdump received %d, no space for packet %d",
++				   qca_memdump->received_dump, seq_no);
++		}
++		qca->qca_memdump = qca_memdump;
++		kfree_skb(skb);
++		if (seq_no == QCA_LAST_SEQUENCE_NUM) {
++			bt_dev_info(hu->hdev,
++				    "QCA memdump Done, received %d, total %d",
++				    qca_memdump->received_dump,
++				    qca_memdump->ram_dump_size);
++			memdump_buf = qca_memdump->memdump_buf_head;
++			if (hu->serdev)
++				dev_coredumpv(&hu->serdev->dev, memdump_buf,
++					      qca_memdump->received_dump, GFP_KERNEL);
++			else
++				kfree(memdump_buf);
++			cancel_delayed_work(&qca->ctrl_memdump_timeout);
++			kfree(qca->qca_memdump);
++			qca->qca_memdump = NULL;
++			qca->memdump_state = QCA_MEMDUMP_COLLECTED;
++			clear_bit(QCA_MEMDUMP_COLLECTION, &qca->flags);
++		}
++
++		mutex_unlock(&qca->hci_memdump_lock);
++	}
++
++}
++
++static int qca_controller_memdump_event(struct hci_dev *hdev,
++					struct sk_buff *skb)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct qca_data *qca = hu->priv;
++
++	set_bit(QCA_SSR_TRIGGERED, &qca->flags);
++	skb_queue_tail(&qca->rx_memdump_q, skb);
++	queue_work(qca->workqueue, &qca->ctrl_memdump_evt);
++
++	return 0;
++}
++
++static int qca_recv_event(struct hci_dev *hdev, struct sk_buff *skb)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct qca_data *qca = hu->priv;
++
++	if (test_bit(QCA_DROP_VENDOR_EVENT, &qca->flags)) {
++		struct hci_event_hdr *hdr = (void *)skb->data;
++
++		/* For the WCN3990 the vendor command for a baudrate change
++		 * isn't sent as synchronous HCI command, because the
++		 * controller sends the corresponding vendor event with the
++		 * new baudrate. The event is received and properly decoded
++		 * after changing the baudrate of the host port. It needs to
++		 * be dropped, otherwise it can be misinterpreted as
++		 * response to a later firmware download command (also a
++		 * vendor command).
++		 */
++
++		if (hdr->evt == HCI_EV_VENDOR)
++			complete(&qca->drop_ev_comp);
++
++		kfree_skb(skb);
++
++		return 0;
++	}
++	/* We receive chip memory dump as an event packet, With a dedicated
++	 * handler followed by a hardware error event. When this event is
++	 * received we store dump into a file before closing hci. This
++	 * dump will help in triaging the issues.
++	 */
++	if ((skb->data[0] == HCI_VENDOR_PKT) &&
++	    (get_unaligned_be16(skb->data + 2) == QCA_SSR_DUMP_HANDLE))
++		return qca_controller_memdump_event(hdev, skb);
++
++	return hci_recv_frame(hdev, skb);
++}
++
+ #define QCA_IBS_SLEEP_IND_EVENT \
+ 	.type = HCI_IBS_SLEEP_IND, \
+ 	.hlen = 0, \
+@@ -877,9 +1203,9 @@ static int qca_ibs_wake_ack(struct hci_dev *hdev, struct sk_buff *skb)
+ 	.maxlen = HCI_MAX_IBS_SIZE
+ 
+ static const struct h4_recv_pkt qca_recv_pkts[] = {
+-	{ H4_RECV_ACL,             .recv = hci_recv_frame    },
++	{ H4_RECV_ACL,             .recv = qca_recv_acl_data },
+ 	{ H4_RECV_SCO,             .recv = hci_recv_frame    },
+-	{ H4_RECV_EVENT,           .recv = hci_recv_frame    },
++	{ H4_RECV_EVENT,           .recv = qca_recv_event    },
+ 	{ QCA_IBS_WAKE_IND_EVENT,  .recv = qca_ibs_wake_ind  },
+ 	{ QCA_IBS_WAKE_ACK_EVENT,  .recv = qca_ibs_wake_ack  },
+ 	{ QCA_IBS_SLEEP_IND_EVENT, .recv = qca_ibs_sleep_ind },
+@@ -892,6 +1218,10 @@ static int qca_recv(struct hci_uart *hu, const void *data, int count)
+ 	if (!test_bit(HCI_UART_REGISTERED, &hu->flags))
+ 		return -EUNATCH;
+ 
++	/* Discard UART noise emitted while the controller boots. */
++	if (qca->in_boot)
++		return count;
++
+ 	qca->rx_skb = h4_recv_buf(hu->hdev, qca->rx_skb, data, count,
+ 				  qca_recv_pkts, ARRAY_SIZE(qca_recv_pkts));
+ 	if (IS_ERR(qca->rx_skb)) {
+@@ -952,7 +1282,6 @@ static int qca_set_baudrate(struct hci_dev *hdev, uint8_t baudrate)
+ 	struct hci_uart *hu = hci_get_drvdata(hdev);
+ 	struct qca_data *qca = hu->priv;
+ 	struct sk_buff *skb;
+-	struct qca_serdev *qcadev;
+ 	u8 cmd[] = { 0x01, 0x48, 0xFC, 0x01, 0x00 };
+ 
+ 	if (baudrate > QCA_BAUDRATE_3200000)
+@@ -966,13 +1295,6 @@ static int qca_set_baudrate(struct hci_dev *hdev, uint8_t baudrate)
+ 		return -ENOMEM;
+ 	}
+ 
+-	/* Disabling hardware flow control is mandatory while
+-	 * sending change baudrate request to wcn3990 SoC.
+-	 */
+-	qcadev = serdev_device_get_drvdata(hu->serdev);
+-	if (qcadev->btsoc_type == QCA_WCN3990)
+-		hci_uart_set_flow_control(hu, true);
+-
+ 	/* Assign commands to change baudrate and packet type. */
+ 	skb_put_data(skb, cmd, sizeof(cmd));
+ 	hci_skb_pkt_type(skb) = HCI_COMMAND_PKT;
+@@ -980,16 +1302,20 @@ static int qca_set_baudrate(struct hci_dev *hdev, uint8_t baudrate)
+ 	skb_queue_tail(&qca->txq, skb);
+ 	hci_uart_tx_wakeup(hu);
+ 
+-	/* wait 300ms to change new baudrate on controller side
+-	 * controller will come back after they receive this HCI command
+-	 * then host can communicate with new baudrate to controller
+-	 */
+-	set_current_state(TASK_UNINTERRUPTIBLE);
+-	schedule_timeout(msecs_to_jiffies(BAUDRATE_SETTLE_TIMEOUT_MS));
+-	set_current_state(TASK_RUNNING);
++	/* Wait for the baudrate change request to be sent */
+ 
+-	if (qcadev->btsoc_type == QCA_WCN3990)
+-		hci_uart_set_flow_control(hu, false);
++	while (!skb_queue_empty(&qca->txq))
++		usleep_range(100, 200);
++
++	if (hu->serdev)
++		serdev_device_wait_until_sent(hu->serdev,
++		      msecs_to_jiffies(CMD_TRANS_TIMEOUT_MS));
++
++	/* Give the controller time to process the request */
++	if (qca_is_wcn399x(qca_soc_type(hu)))
++		msleep(10);
++	else
++		msleep(300);
+ 
+ 	return 0;
+ }
+@@ -1002,11 +1328,11 @@ static inline void host_set_baudrate(struct hci_uart *hu, unsigned int speed)
+ 		hci_uart_set_baudrate(hu, speed);
+ }
+ 
+-static int qca_send_power_pulse(struct hci_dev *hdev, u8 cmd)
++static int qca_send_power_pulse(struct hci_uart *hu, bool on)
+ {
+-	struct hci_uart *hu = hci_get_drvdata(hdev);
+-	struct qca_data *qca = hu->priv;
+-	struct sk_buff *skb;
++	int ret;
++	int timeout = msecs_to_jiffies(CMD_TRANS_TIMEOUT_MS);
++	u8 cmd = on ? QCA_WCN3990_POWERON_PULSE : QCA_WCN3990_POWEROFF_PULSE;
+ 
+ 	/* These power pulses are single byte command which are sent
+ 	 * at required baudrate to wcn3990. On wcn3990, we have an external
+@@ -1018,24 +1344,25 @@ static int qca_send_power_pulse(struct hci_dev *hdev, u8 cmd)
+ 	 * save power. Disabling hardware flow control is mandatory while
+ 	 * sending power pulses to SoC.
+ 	 */
+-	bt_dev_dbg(hdev, "sending power pulse %02x to SoC", cmd);
+-
+-	skb = bt_skb_alloc(sizeof(cmd), GFP_KERNEL);
+-	if (!skb)
+-		return -ENOMEM;
++	bt_dev_dbg(hu->hdev, "sending power pulse %02x to controller", cmd);
+ 
++	serdev_device_write_flush(hu->serdev);
+ 	hci_uart_set_flow_control(hu, true);
++	ret = serdev_device_write_buf(hu->serdev, &cmd, sizeof(cmd));
++	if (ret < 0) {
++		bt_dev_err(hu->hdev, "failed to send power pulse %02x", cmd);
++		return ret;
++	}
+ 
+-	skb_put_u8(skb, cmd);
+-	hci_skb_pkt_type(skb) = HCI_COMMAND_PKT;
+-
+-	skb_queue_tail(&qca->txq, skb);
+-	hci_uart_tx_wakeup(hu);
+-
+-	/* Wait for 100 uS for SoC to settle down */
+-	usleep_range(100, 200);
++	serdev_device_wait_until_sent(hu->serdev, timeout);
+ 	hci_uart_set_flow_control(hu, false);
+ 
++	/* Give to controller time to boot/shutdown */
++	if (on)
++		msleep(100);
++	else
++		msleep(10);
++
+ 	return 0;
+ }
+ 
+@@ -1061,10 +1388,7 @@ static unsigned int qca_get_speed(struct hci_uart *hu,
+ 
+ static int qca_check_speeds(struct hci_uart *hu)
+ {
+-	struct qca_serdev *qcadev;
+-
+-	qcadev = serdev_device_get_drvdata(hu->serdev);
+-	if (qcadev->btsoc_type == QCA_WCN3990) {
++	if (qca_is_wcn399x(qca_soc_type(hu))) {
+ 		if (!qca_get_speed(hu, QCA_INIT_SPEED) &&
+ 		    !qca_get_speed(hu, QCA_OPER_SPEED))
+ 			return -EINVAL;
+@@ -1080,48 +1404,210 @@ static int qca_check_speeds(struct hci_uart *hu)
+ static int qca_set_speed(struct hci_uart *hu, enum qca_speed_type speed_type)
+ {
+ 	unsigned int speed, qca_baudrate;
+-	int ret;
++	struct qca_data *qca = hu->priv;
++	int ret = 0;
+ 
+ 	if (speed_type == QCA_INIT_SPEED) {
+ 		speed = qca_get_speed(hu, QCA_INIT_SPEED);
+ 		if (speed)
+ 			host_set_baudrate(hu, speed);
+ 	} else {
++		enum qca_btsoc_type soc_type = qca_soc_type(hu);
++
+ 		speed = qca_get_speed(hu, QCA_OPER_SPEED);
+ 		if (!speed)
+ 			return 0;
+ 
++		/* Disable flow control for wcn3990 to deassert RTS while
++		 * changing the baudrate of chip and host.
++		 */
++		if (qca_is_wcn399x(soc_type))
++			hci_uart_set_flow_control(hu, true);
++
++		if (soc_type == QCA_WCN3990) {
++			reinit_completion(&qca->drop_ev_comp);
++			set_bit(QCA_DROP_VENDOR_EVENT, &qca->flags);
++		}
++
+ 		qca_baudrate = qca_get_baudrate_value(speed);
+ 		bt_dev_dbg(hu->hdev, "Set UART speed to %d", speed);
+ 		ret = qca_set_baudrate(hu->hdev, qca_baudrate);
+ 		if (ret)
+-			return ret;
++			goto error;
+ 
+ 		host_set_baudrate(hu, speed);
++
++error:
++		if (qca_is_wcn399x(soc_type))
++			hci_uart_set_flow_control(hu, false);
++
++		if (soc_type == QCA_WCN3990) {
++			/* Wait for the controller to send the vendor event
++			 * for the baudrate change command.
++			 */
++			if (!wait_for_completion_timeout(&qca->drop_ev_comp,
++						 msecs_to_jiffies(100))) {
++				bt_dev_err(hu->hdev,
++					   "Failed to change controller baudrate\n");
++				ret = -ETIMEDOUT;
++			}
++
++			clear_bit(QCA_DROP_VENDOR_EVENT, &qca->flags);
++		}
+ 	}
+ 
++	return ret;
++}
++
++static int qca_send_crashbuffer(struct hci_uart *hu)
++{
++	struct qca_data *qca = hu->priv;
++	struct sk_buff *skb;
++
++	skb = bt_skb_alloc(QCA_CRASHBYTE_PACKET_LEN, GFP_KERNEL);
++	if (!skb) {
++		bt_dev_err(hu->hdev, "Failed to allocate memory for skb packet");
++		return -ENOMEM;
++	}
++
++	/* We forcefully crash the controller, by sending 0xfb byte for
++	 * 1024 times. We also might have chance of losing data, To be
++	 * on safer side we send 1096 bytes to the SoC.
++	 */
++	memset(skb_put(skb, QCA_CRASHBYTE_PACKET_LEN), QCA_MEMDUMP_BYTE,
++	       QCA_CRASHBYTE_PACKET_LEN);
++	hci_skb_pkt_type(skb) = HCI_COMMAND_PKT;
++	bt_dev_info(hu->hdev, "crash the soc to collect controller dump");
++	skb_queue_tail(&qca->txq, skb);
++	hci_uart_tx_wakeup(hu);
++
+ 	return 0;
+ }
+ 
++static void qca_wait_for_dump_collection(struct hci_dev *hdev)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct qca_data *qca = hu->priv;
++
++	wait_on_bit_timeout(&qca->flags, QCA_MEMDUMP_COLLECTION,
++			    TASK_UNINTERRUPTIBLE, MEMDUMP_TIMEOUT_MS);
++
++	clear_bit(QCA_MEMDUMP_COLLECTION, &qca->flags);
++}
++
++static void qca_hw_error(struct hci_dev *hdev, u8 code)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct qca_data *qca = hu->priv;
++
++	set_bit(QCA_SSR_TRIGGERED, &qca->flags);
++	set_bit(QCA_HW_ERROR_EVENT, &qca->flags);
++	bt_dev_info(hdev, "mem_dump_status: %d", qca->memdump_state);
++
++	if (qca->memdump_state == QCA_MEMDUMP_IDLE) {
++		/* If hardware error event received for other than QCA
++		 * soc memory dump event, then we need to crash the SOC
++		 * and wait here for 8 seconds to get the dump packets.
++		 * This will block main thread to be on hold until we
++		 * collect dump.
++		 */
++		set_bit(QCA_MEMDUMP_COLLECTION, &qca->flags);
++		qca_send_crashbuffer(hu);
++		qca_wait_for_dump_collection(hdev);
++	} else if (qca->memdump_state == QCA_MEMDUMP_COLLECTING) {
++		/* Let us wait here until memory dump collected or
++		 * memory dump timer expired.
++		 */
++		bt_dev_info(hdev, "waiting for dump to complete");
++		qca_wait_for_dump_collection(hdev);
++	}
++
++	mutex_lock(&qca->hci_memdump_lock);
++	if (qca->memdump_state != QCA_MEMDUMP_COLLECTED) {
++		bt_dev_err(hu->hdev, "clearing allocated memory due to memdump timeout");
++		if (qca->qca_memdump) {
++			vfree(qca->qca_memdump->memdump_buf_head);
++			kfree(qca->qca_memdump);
++			qca->qca_memdump = NULL;
++		}
++		qca->memdump_state = QCA_MEMDUMP_TIMEOUT;
++		cancel_delayed_work(&qca->ctrl_memdump_timeout);
++	}
++	mutex_unlock(&qca->hci_memdump_lock);
++
++	if (qca->memdump_state == QCA_MEMDUMP_TIMEOUT ||
++	    qca->memdump_state == QCA_MEMDUMP_COLLECTED) {
++		cancel_work_sync(&qca->ctrl_memdump_evt);
++		skb_queue_purge(&qca->rx_memdump_q);
++	}
++
++	clear_bit(QCA_HW_ERROR_EVENT, &qca->flags);
++}
++
++static void __maybe_unused qca_cmd_timeout(struct hci_dev *hdev)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct qca_data *qca = hu->priv;
++
++	set_bit(QCA_SSR_TRIGGERED, &qca->flags);
++	if (qca->memdump_state == QCA_MEMDUMP_IDLE) {
++		set_bit(QCA_MEMDUMP_COLLECTION, &qca->flags);
++		qca_send_crashbuffer(hu);
++		qca_wait_for_dump_collection(hdev);
++	} else if (qca->memdump_state == QCA_MEMDUMP_COLLECTING) {
++		/* Let us wait here until memory dump collected or
++		 * memory dump timer expired.
++		 */
++		bt_dev_info(hdev, "waiting for dump to complete");
++		qca_wait_for_dump_collection(hdev);
++	}
++
++	mutex_lock(&qca->hci_memdump_lock);
++	if (qca->memdump_state != QCA_MEMDUMP_COLLECTED) {
++		qca->memdump_state = QCA_MEMDUMP_TIMEOUT;
++		if (!test_bit(QCA_HW_ERROR_EVENT, &qca->flags)) {
++			/* Inject hw error event to reset the device
++			 * and driver.
++			 */
++			hci_reset_dev(hu->hdev);
++		}
++	}
++	mutex_unlock(&qca->hci_memdump_lock);
++}
++
+ static int qca_wcn3990_init(struct hci_uart *hu)
+ {
+-	struct hci_dev *hdev = hu->hdev;
++	struct qca_serdev *qcadev;
+ 	int ret;
+ 
++	/* Check for vregs status, may be hci down has turned
++	 * off the voltage regulator.
++	 */
++	qcadev = serdev_device_get_drvdata(hu->serdev);
++	if (!qcadev->bt_power->vregs_on) {
++		serdev_device_close(hu->serdev);
++		ret = qca_regulator_enable(qcadev);
++		if (ret)
++			return ret;
++
++		ret = serdev_device_open(hu->serdev);
++		if (ret) {
++			bt_dev_err(hu->hdev, "failed to open port");
++			return ret;
++		}
++	}
++
+ 	/* Forcefully enable wcn3990 to enter in to boot mode. */
+ 	host_set_baudrate(hu, 2400);
+-	ret = qca_send_power_pulse(hdev, QCA_WCN3990_POWEROFF_PULSE);
++	ret = qca_send_power_pulse(hu, false);
+ 	if (ret)
+ 		return ret;
+ 
+ 	qca_set_speed(hu, QCA_INIT_SPEED);
+-	ret = qca_send_power_pulse(hdev, QCA_WCN3990_POWERON_PULSE);
++	ret = qca_send_power_pulse(hu, true);
+ 	if (ret)
+ 		return ret;
+ 
+-	/* Wait for 100 ms for SoC to boot */
+-	msleep(100);
+-
+ 	/* Now the device is in ready state to communicate with host.
+ 	 * To sync host with device we need to reopen port.
+ 	 * Without this, we will have RTS and CTS synchronization
+@@ -1139,35 +1625,101 @@ static int qca_wcn3990_init(struct hci_uart *hu)
+ 	return 0;
+ }
+ 
++static int qca_power_on(struct hci_dev *hdev)
++{
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	enum qca_btsoc_type soc_type = qca_soc_type(hu);
++	struct qca_serdev *qcadev;
++	int ret = 0;
++
++	/* Non-serdev device usually is powered by external power
++	 * and don't need additional action in driver for power on
++	 */
++	if (!hu->serdev)
++		return 0;
++
++	if (qca_is_wcn399x(soc_type)) {
++		ret = qca_wcn3990_init(hu);
++	} else {
++		qcadev = serdev_device_get_drvdata(hu->serdev);
++		if (qcadev->bt_en) {
++			gpiod_set_value_cansleep(qcadev->bt_en, 1);
++			/* Controller needs time to bootup. */
++			msleep(150);
++		}
++	}
++
++	return ret;
++}
++
++void qca_ldisc_power_off(void)
++{
++	bt_power_set(0);
++}
++
+ static int qca_setup(struct hci_uart *hu)
+ {
+ 	struct hci_dev *hdev = hu->hdev;
+ 	struct qca_data *qca = hu->priv;
+ 	unsigned int speed, qca_baudrate = QCA_BAUDRATE_115200;
+-	struct qca_serdev *qcadev;
++	unsigned int retries = 0;
++	enum qca_btsoc_type soc_type = qca_soc_type(hu);
++	const char *firmware_name = qca_get_firmware_name(hu);
+ 	int ret;
+ 	int soc_ver = 0;
+ 
+-	qcadev = serdev_device_get_drvdata(hu->serdev);
+-
+ 	ret = qca_check_speeds(hu);
+ 	if (ret)
+ 		return ret;
+ 
+ 	/* Patch downloading has to be done without IBS mode */
+-	clear_bit(STATE_IN_BAND_SLEEP_ENABLED, &qca->flags);
++	clear_bit(QCA_IBS_ENABLED, &qca->flags);
+ 
+-	if (qcadev->btsoc_type == QCA_WCN3990) {
+-		bt_dev_info(hdev, "setting up wcn3990");
+-		ret = qca_wcn3990_init(hu);
+-		if (ret)
+-			return ret;
++	/* Enable controller to do both LE scan and BR/EDR inquiry
++	 * simultaneously.
++	 */
++	set_bit(HCI_QUIRK_SIMULTANEOUS_DISCOVERY, &hdev->quirks);
++
++	bt_dev_info(hdev, "setting up %s",
++		qca_is_wcn399x(soc_type) ? "wcn399x" : "ROME/QCA6390");
+ 
+-		ret = qca_read_soc_version(hdev, &soc_ver);
++	qca->memdump_state = QCA_MEMDUMP_IDLE;
++
++	/* elish: the line-discipline path has no serdev power control. Ask the HCI
++	 * core to re-run setup on every open, and power-cycle the QCA6390 here so
++	 * each adapter power-on starts from a freshly powered chip and downloads
++	 * the firmware again (matches the serdev QCA6390 flow upstream).
++	 */
++	if (!hu->serdev)
++		set_bit(HCI_QUIRK_NON_PERSISTENT_SETUP, &hdev->quirks);
++
++retry:
++	if (!hu->serdev) {
++		/* The chip was powered off in qca_ldisc_power_off() at hdev close;
++		 * power it on, drop the boot noise on the open tty, and give the
++		 * ROM >2s before the first command. */
++		qca->in_boot = true;
++		bt_power_set(1);
++		/* The controller answers ~0.3s after power-on; do not idle longer
++		 * than that with the tty open (it goes back to sleep). */
++		msleep(300);
++		qca->in_boot = false;
++		kfree_skb(qca->rx_skb);
++		qca->rx_skb = NULL;
++	}
++	ret = qca_power_on(hdev);
++	if (ret)
++		return ret;
++
++	clear_bit(QCA_SSR_TRIGGERED, &qca->flags);
++
++	if (qca_is_wcn399x(soc_type)) {
++		set_bit(HCI_QUIRK_USE_BDADDR_PROPERTY, &hdev->quirks);
++
++		ret = qca_read_soc_version(hdev, &soc_ver, soc_type);
+ 		if (ret)
+ 			return ret;
+ 	} else {
+-		bt_dev_info(hdev, "ROME setup");
+ 		qca_set_speed(hu, QCA_INIT_SPEED);
+ 	}
+ 
+@@ -1181,19 +1733,21 @@ static int qca_setup(struct hci_uart *hu)
+ 		qca_baudrate = qca_get_baudrate_value(speed);
+ 	}
+ 
+-	if (qcadev->btsoc_type != QCA_WCN3990) {
++	if (!qca_is_wcn399x(soc_type)) {
+ 		/* Get QCA version information */
+-		ret = qca_read_soc_version(hdev, &soc_ver);
++		ret = qca_read_soc_version(hdev, &soc_ver, soc_type);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
+ 	bt_dev_info(hdev, "QCA controller version 0x%08x", soc_ver);
+ 	/* Setup patch / NVM configurations */
+-	ret = qca_uart_setup(hdev, qca_baudrate, qcadev->btsoc_type, soc_ver);
++	ret = qca_uart_setup(hdev, qca_baudrate, soc_type, soc_ver,
++			firmware_name);
+ 	if (!ret) {
+-		set_bit(STATE_IN_BAND_SLEEP_ENABLED, &qca->flags);
++		set_bit(QCA_IBS_ENABLED, &qca->flags);
+ 		qca_debugfs_init(hdev);
++		hu->hdev->hw_error = qca_hw_error;
+ 	} else if (ret == -ENOENT) {
+ 		/* No patch/nvm-config found, run with original fw/config */
+ 		ret = 0;
+@@ -1203,15 +1757,32 @@ static int qca_setup(struct hci_uart *hu)
+ 		 * patch/nvm-config is found, so run with original fw/config.
+ 		 */
+ 		ret = 0;
++	} else {
++		if (retries < MAX_INIT_RETRIES) {
++			qca_power_shutdown(hu);
++			if (hu->serdev) {
++				serdev_device_close(hu->serdev);
++				ret = serdev_device_open(hu->serdev);
++				if (ret) {
++					bt_dev_err(hdev, "failed to open port");
++					return ret;
++				}
++			}
++			retries++;
++			goto retry;
++		}
+ 	}
+ 
+ 	/* Setup bdaddr */
+-	hu->hdev->set_bdaddr = qca_set_bdaddr_rome;
++	if (soc_type == QCA_ROME)
++		hu->hdev->set_bdaddr = qca_set_bdaddr_rome;
++	else
++		hu->hdev->set_bdaddr = qca_set_bdaddr;
+ 
+ 	return ret;
+ }
+ 
+-static struct hci_uart_proto qca_proto = {
++static const struct hci_uart_proto qca_proto = {
+ 	.id		= HCI_UART_QCA,
+ 	.name		= "QCA",
+ 	.manufacturer	= 29,
+@@ -1226,137 +1797,204 @@ static struct hci_uart_proto qca_proto = {
+ 	.dequeue	= qca_dequeue,
+ };
+ 
+-static const struct qca_vreg_data qca_soc_data = {
++static const struct qca_device_data qca_soc_data_wcn3990 = {
+ 	.soc_type = QCA_WCN3990,
+ 	.vregs = (struct qca_vreg []) {
+-		{ "vddio",   1800000, 1900000,  15000  },
+-		{ "vddxo",   1800000, 1900000,  80000  },
+-		{ "vddrf",   1300000, 1350000,  300000 },
+-		{ "vddch0",  3300000, 3400000,  450000 },
++		{ "vddio", 15000  },
++		{ "vddxo", 80000  },
++		{ "vddrf", 300000 },
++		{ "vddch0", 450000 },
++	},
++	.num_vregs = 4,
++};
++
++static const struct qca_device_data qca_soc_data_wcn3991 = {
++	.soc_type = QCA_WCN3991,
++	.vregs = (struct qca_vreg []) {
++		{ "vddio", 15000  },
++		{ "vddxo", 80000  },
++		{ "vddrf", 300000 },
++		{ "vddch0", 450000 },
+ 	},
+ 	.num_vregs = 4,
++	.capabilities = QCA_CAP_WIDEBAND_SPEECH,
++};
++
++static const struct qca_device_data qca_soc_data_wcn3998 = {
++	.soc_type = QCA_WCN3998,
++	.vregs = (struct qca_vreg []) {
++		{ "vddio", 10000  },
++		{ "vddxo", 80000  },
++		{ "vddrf", 300000 },
++		{ "vddch0", 450000 },
++	},
++	.num_vregs = 4,
++};
++
++static const struct qca_device_data qca_soc_data_qca6390 = {
++	.soc_type = QCA_QCA6390,
++	.num_vregs = 0,
+ };
+ 
+ static void qca_power_shutdown(struct hci_uart *hu)
+ {
+-	struct serdev_device *serdev = hu->serdev;
+-	unsigned char cmd = QCA_WCN3990_POWEROFF_PULSE;
++	struct qca_serdev *qcadev;
++	struct qca_data *qca = hu->priv;
++	unsigned long flags;
++	enum qca_btsoc_type soc_type = qca_soc_type(hu);
+ 
+-	host_set_baudrate(hu, 2400);
+-	hci_uart_set_flow_control(hu, true);
+-	serdev_device_write_buf(serdev, &cmd, sizeof(cmd));
+-	hci_uart_set_flow_control(hu, false);
+-	qca_power_setup(hu, false);
++	/* From this point we go into power off state. But serial port is
++	 * still open, stop queueing the IBS data and flush all the buffered
++	 * data in skb's.
++	 */
++	spin_lock_irqsave(&qca->hci_ibs_lock, flags);
++	clear_bit(QCA_IBS_ENABLED, &qca->flags);
++	qca_flush(hu);
++	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
++
++	/* Non-serdev device usually is powered by external power
++	 * and don't need additional action in driver for power down
++	 */
++	if (!hu->serdev)
++		return;
++
++	qcadev = serdev_device_get_drvdata(hu->serdev);
++
++	if (qca_is_wcn399x(soc_type)) {
++		host_set_baudrate(hu, 2400);
++		qca_send_power_pulse(hu, false);
++		qca_regulator_disable(qcadev);
++	} else if (qcadev->bt_en) {
++		gpiod_set_value_cansleep(qcadev->bt_en, 0);
++	}
+ }
+ 
+-static int qca_enable_regulator(struct qca_vreg vregs,
+-				struct regulator *regulator)
++static int qca_power_off(struct hci_dev *hdev)
+ {
++	struct hci_uart *hu = hci_get_drvdata(hdev);
++	struct qca_data *qca = hu->priv;
++	enum qca_btsoc_type soc_type = qca_soc_type(hu);
++
++	hu->hdev->hw_error = NULL;
++
++	/* Stop sending shutdown command if soc crashes. */
++	if (soc_type != QCA_ROME
++		&& qca->memdump_state == QCA_MEMDUMP_IDLE) {
++		qca_send_pre_shutdown_cmd(hdev);
++		usleep_range(8000, 10000);
++	}
++
++	qca_power_shutdown(hu);
++	return 0;
++}
++
++static int qca_regulator_enable(struct qca_serdev *qcadev)
++{
++	struct qca_power *power = qcadev->bt_power;
+ 	int ret;
+ 
+-	ret = regulator_set_voltage(regulator, vregs.min_uV,
+-				    vregs.max_uV);
+-	if (ret)
+-		return ret;
++	/* Already enabled */
++	if (power->vregs_on)
++		return 0;
+ 
+-	if (vregs.load_uA)
+-		ret = regulator_set_load(regulator,
+-					 vregs.load_uA);
++	BT_DBG("enabling %d regulators)", power->num_vregs);
+ 
++	ret = regulator_bulk_enable(power->num_vregs, power->vreg_bulk);
+ 	if (ret)
+ 		return ret;
+ 
+-	return regulator_enable(regulator);
++	power->vregs_on = true;
+ 
+-}
+-
+-static void qca_disable_regulator(struct qca_vreg vregs,
+-				  struct regulator *regulator)
+-{
+-	regulator_disable(regulator);
+-	regulator_set_voltage(regulator, 0, vregs.max_uV);
+-	if (vregs.load_uA)
+-		regulator_set_load(regulator, 0);
++	ret = clk_prepare_enable(qcadev->susclk);
++	if (ret)
++		qca_regulator_disable(qcadev);
+ 
++	return ret;
+ }
+ 
+-static int qca_power_setup(struct hci_uart *hu, bool on)
++static void qca_regulator_disable(struct qca_serdev *qcadev)
+ {
+-	struct qca_vreg *vregs;
+-	struct regulator_bulk_data *vreg_bulk;
+-	struct qca_serdev *qcadev;
+-	int i, num_vregs, ret = 0;
++	struct qca_power *power;
+ 
+-	qcadev = serdev_device_get_drvdata(hu->serdev);
+-	if (!qcadev || !qcadev->bt_power || !qcadev->bt_power->vreg_data ||
+-	    !qcadev->bt_power->vreg_bulk)
+-		return -EINVAL;
++	if (!qcadev)
++		return;
+ 
+-	vregs = qcadev->bt_power->vreg_data->vregs;
+-	vreg_bulk = qcadev->bt_power->vreg_bulk;
+-	num_vregs = qcadev->bt_power->vreg_data->num_vregs;
+-	BT_DBG("on: %d", on);
+-	if (on && !qcadev->bt_power->vregs_on) {
+-		for (i = 0; i < num_vregs; i++) {
+-			ret = qca_enable_regulator(vregs[i],
+-						   vreg_bulk[i].consumer);
+-			if (ret)
+-				break;
+-		}
++	power = qcadev->bt_power;
+ 
+-		if (ret) {
+-			BT_ERR("failed to enable regulator:%s", vregs[i].name);
+-			/* turn off regulators which are enabled */
+-			for (i = i - 1; i >= 0; i--)
+-				qca_disable_regulator(vregs[i],
+-						      vreg_bulk[i].consumer);
+-		} else {
+-			qcadev->bt_power->vregs_on = true;
+-		}
+-	} else if (!on && qcadev->bt_power->vregs_on) {
+-		/* turn off regulator in reverse order */
+-		i = qcadev->bt_power->vreg_data->num_vregs - 1;
+-		for ( ; i >= 0; i--)
+-			qca_disable_regulator(vregs[i], vreg_bulk[i].consumer);
++	/* Already disabled? */
++	if (!power->vregs_on)
++		return;
+ 
+-		qcadev->bt_power->vregs_on = false;
+-	}
++	regulator_bulk_disable(power->num_vregs, power->vreg_bulk);
++	power->vregs_on = false;
+ 
+-	return ret;
++	clk_disable_unprepare(qcadev->susclk);
+ }
+ 
+ static int qca_init_regulators(struct qca_power *qca,
+ 				const struct qca_vreg *vregs, size_t num_vregs)
+ {
++	struct regulator_bulk_data *bulk;
++	int ret;
+ 	int i;
+ 
+-	qca->vreg_bulk = devm_kcalloc(qca->dev, num_vregs,
+-				      sizeof(struct regulator_bulk_data),
+-				      GFP_KERNEL);
+-	if (!qca->vreg_bulk)
++	bulk = devm_kcalloc(qca->dev, num_vregs, sizeof(*bulk), GFP_KERNEL);
++	if (!bulk)
+ 		return -ENOMEM;
+ 
+ 	for (i = 0; i < num_vregs; i++)
+-		qca->vreg_bulk[i].supply = vregs[i].name;
++		bulk[i].supply = vregs[i].name;
++
++	ret = devm_regulator_bulk_get(qca->dev, num_vregs, bulk);
++	if (ret < 0)
++		return ret;
+ 
+-	return devm_regulator_bulk_get(qca->dev, num_vregs, qca->vreg_bulk);
++	for (i = 0; i < num_vregs; i++) {
++		ret = regulator_set_load(bulk[i].consumer, vregs[i].load_uA);
++		if (ret)
++			return ret;
++	}
++
++	qca->vreg_bulk = bulk;
++	qca->num_vregs = num_vregs;
++
++	return 0;
++}
++
++static struct clk *qca_devm_clk_get_optional(struct device *dev)
++{
++	struct clk *clk = devm_clk_get(dev, NULL);
++
++	if (IS_ERR(clk) && PTR_ERR(clk) == -ENOENT)
++		return NULL;
++
++	return clk;
+ }
+ 
+ static int qca_serdev_probe(struct serdev_device *serdev)
+ {
+ 	struct qca_serdev *qcadev;
+-	const struct qca_vreg_data *data;
++	struct hci_dev *hdev;
++	const struct qca_device_data *data;
+ 	int err;
++	bool power_ctrl_enabled = true;
+ 
+ 	qcadev = devm_kzalloc(&serdev->dev, sizeof(*qcadev), GFP_KERNEL);
+ 	if (!qcadev)
+ 		return -ENOMEM;
+ 
+ 	qcadev->serdev_hu.serdev = serdev;
+-	data = of_device_get_match_data(&serdev->dev);
++	data = device_get_match_data(&serdev->dev);
+ 	serdev_device_set_drvdata(serdev, qcadev);
+-	if (data && data->soc_type == QCA_WCN3990) {
+-		qcadev->btsoc_type = QCA_WCN3990;
++	device_property_read_string(&serdev->dev, "firmware-name",
++					 &qcadev->firmware_name);
++	device_property_read_u32(&serdev->dev, "max-speed",
++				 &qcadev->oper_speed);
++	if (!qcadev->oper_speed)
++		BT_DBG("UART will pick default operating speed");
++
++	if (data && qca_is_wcn399x(data->soc_type)) {
++		qcadev->btsoc_type = data->soc_type;
+ 		qcadev->bt_power = devm_kzalloc(&serdev->dev,
+ 						sizeof(struct qca_power),
+ 						GFP_KERNEL);
+@@ -1364,41 +2002,44 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+ 			return -ENOMEM;
+ 
+ 		qcadev->bt_power->dev = &serdev->dev;
+-		qcadev->bt_power->vreg_data = data;
+ 		err = qca_init_regulators(qcadev->bt_power, data->vregs,
+ 					  data->num_vregs);
+ 		if (err) {
+ 			BT_ERR("Failed to init regulators:%d", err);
+-			goto out;
++			return err;
+ 		}
+ 
+ 		qcadev->bt_power->vregs_on = false;
+ 
+-		device_property_read_u32(&serdev->dev, "max-speed",
+-					 &qcadev->oper_speed);
+-		if (!qcadev->oper_speed)
+-			BT_DBG("UART will pick default operating speed");
++		qcadev->susclk = qca_devm_clk_get_optional(&serdev->dev);
++		if (IS_ERR(qcadev->susclk)) {
++			dev_err(&serdev->dev, "failed to acquire clk\n");
++			return PTR_ERR(qcadev->susclk);
++		}
+ 
+ 		err = hci_uart_register_device(&qcadev->serdev_hu, &qca_proto);
+ 		if (err) {
+ 			BT_ERR("wcn3990 serdev registration failed");
+-			goto out;
++			return err;
+ 		}
+ 	} else {
+-		qcadev->btsoc_type = QCA_ROME;
+-		qcadev->bt_en = devm_gpiod_get(&serdev->dev, "enable",
++		if (data)
++			qcadev->btsoc_type = data->soc_type;
++		else
++			qcadev->btsoc_type = QCA_ROME;
++
++		qcadev->bt_en = devm_gpiod_get_optional(&serdev->dev, "enable",
+ 					       GPIOD_OUT_LOW);
+-		if (IS_ERR(qcadev->bt_en)) {
+-			dev_err(&serdev->dev, "failed to acquire enable gpio\n");
+-			return PTR_ERR(qcadev->bt_en);
++		if (!qcadev->bt_en) {
++			dev_warn(&serdev->dev, "failed to acquire enable gpio\n");
++			power_ctrl_enabled = false;
+ 		}
+ 
+-		qcadev->susclk = devm_clk_get(&serdev->dev, NULL);
++		qcadev->susclk = qca_devm_clk_get_optional(&serdev->dev);
+ 		if (IS_ERR(qcadev->susclk)) {
+-			dev_err(&serdev->dev, "failed to acquire clk\n");
++			dev_warn(&serdev->dev, "failed to acquire clk\n");
+ 			return PTR_ERR(qcadev->susclk);
+ 		}
+-
+ 		err = clk_set_rate(qcadev->susclk, SUSCLK_RATE_32KHZ);
+ 		if (err)
+ 			return err;
+@@ -1408,39 +2049,205 @@ static int qca_serdev_probe(struct serdev_device *serdev)
+ 			return err;
+ 
+ 		err = hci_uart_register_device(&qcadev->serdev_hu, &qca_proto);
+-		if (err)
++		if (err) {
++			BT_ERR("Rome serdev registration failed");
+ 			clk_disable_unprepare(qcadev->susclk);
++			return err;
++		}
+ 	}
+ 
+-out:	return err;
++	hdev = qcadev->serdev_hu.hdev;
+ 
++	if (power_ctrl_enabled) {
++		set_bit(HCI_QUIRK_NON_PERSISTENT_SETUP, &hdev->quirks);
++		hdev->shutdown = qca_power_off;
++	}
++
++	/* Wideband speech support must be set per driver since it can't be
++	 * queried via hci.
++	 */
++	if (data && (data->capabilities & QCA_CAP_WIDEBAND_SPEECH))
++		set_bit(HCI_QUIRK_WIDEBAND_SPEECH_SUPPORTED, &hdev->quirks);
++
++	return 0;
+ }
+ 
+ static void qca_serdev_remove(struct serdev_device *serdev)
+ {
+ 	struct qca_serdev *qcadev = serdev_device_get_drvdata(serdev);
++	struct qca_power *power = qcadev->bt_power;
+ 
+-	if (qcadev->btsoc_type == QCA_WCN3990)
++	if (qca_is_wcn399x(qcadev->btsoc_type) && power->vregs_on)
+ 		qca_power_shutdown(&qcadev->serdev_hu);
+-	else
++	else if (qcadev->susclk)
+ 		clk_disable_unprepare(qcadev->susclk);
+ 
+ 	hci_uart_unregister_device(&qcadev->serdev_hu);
+ }
+ 
++static void qca_serdev_shutdown(struct device *dev)
++{
++	int ret;
++	int timeout = msecs_to_jiffies(CMD_TRANS_TIMEOUT_MS);
++	struct serdev_device *serdev = to_serdev_device(dev);
++	struct qca_serdev *qcadev = serdev_device_get_drvdata(serdev);
++	const u8 ibs_wake_cmd[] = { 0xFD };
++	const u8 edl_reset_soc_cmd[] = { 0x01, 0x00, 0xFC, 0x01, 0x05 };
++
++	if (qcadev->btsoc_type == QCA_QCA6390) {
++		serdev_device_write_flush(serdev);
++		ret = serdev_device_write_buf(serdev, ibs_wake_cmd,
++					      sizeof(ibs_wake_cmd));
++		if (ret < 0) {
++			BT_ERR("QCA send IBS_WAKE_IND error: %d", ret);
++			return;
++		}
++		serdev_device_wait_until_sent(serdev, timeout);
++		usleep_range(8000, 10000);
++
++		serdev_device_write_flush(serdev);
++		ret = serdev_device_write_buf(serdev, edl_reset_soc_cmd,
++					      sizeof(edl_reset_soc_cmd));
++		if (ret < 0) {
++			BT_ERR("QCA send EDL_RESET_REQ error: %d", ret);
++			return;
++		}
++		serdev_device_wait_until_sent(serdev, timeout);
++		usleep_range(8000, 10000);
++	}
++}
++
++static int __maybe_unused qca_suspend(struct device *dev)
++{
++	struct serdev_device *serdev = to_serdev_device(dev);
++	struct qca_serdev *qcadev = serdev_device_get_drvdata(serdev);
++	struct hci_uart *hu = &qcadev->serdev_hu;
++	struct qca_data *qca = hu->priv;
++	unsigned long flags;
++	bool tx_pending = false;
++	int ret = 0;
++	u8 cmd;
++
++	set_bit(QCA_SUSPENDING, &qca->flags);
++
++	/* Device is downloading patch or doesn't support in-band sleep. */
++	if (!test_bit(QCA_IBS_ENABLED, &qca->flags))
++		return 0;
++
++	cancel_work_sync(&qca->ws_awake_device);
++	cancel_work_sync(&qca->ws_awake_rx);
++
++	spin_lock_irqsave_nested(&qca->hci_ibs_lock,
++				 flags, SINGLE_DEPTH_NESTING);
++
++	switch (qca->tx_ibs_state) {
++	case HCI_IBS_TX_WAKING:
++		del_timer(&qca->wake_retrans_timer);
++		/* fall through */
++	case HCI_IBS_TX_AWAKE:
++		del_timer(&qca->tx_idle_timer);
++
++		serdev_device_write_flush(hu->serdev);
++		cmd = HCI_IBS_SLEEP_IND;
++		ret = serdev_device_write_buf(hu->serdev, &cmd, sizeof(cmd));
++
++		if (ret < 0) {
++			BT_ERR("Failed to send SLEEP to device");
++			break;
++		}
++
++		qca->tx_ibs_state = HCI_IBS_TX_ASLEEP;
++		qca->ibs_sent_slps++;
++		tx_pending = true;
++		break;
++
++	case HCI_IBS_TX_ASLEEP:
++		break;
++
++	default:
++		BT_ERR("Spurious tx state %d", qca->tx_ibs_state);
++		ret = -EINVAL;
++		break;
++	}
++
++	spin_unlock_irqrestore(&qca->hci_ibs_lock, flags);
++
++	if (ret < 0)
++		goto error;
++
++	if (tx_pending) {
++		serdev_device_wait_until_sent(hu->serdev,
++					      msecs_to_jiffies(CMD_TRANS_TIMEOUT_MS));
++		serial_clock_vote(HCI_IBS_TX_VOTE_CLOCK_OFF, hu);
++	}
++
++	/* Wait for HCI_IBS_SLEEP_IND sent by device to indicate its Tx is going
++	 * to sleep, so that the packet does not wake the system later.
++	 */
++	ret = wait_event_interruptible_timeout(qca->suspend_wait_q,
++			qca->rx_ibs_state == HCI_IBS_RX_ASLEEP,
++			msecs_to_jiffies(IBS_BTSOC_TX_IDLE_TIMEOUT_MS));
++	if (ret == 0) {
++		ret = -ETIMEDOUT;
++		goto error;
++	}
++
++	return 0;
++
++error:
++	clear_bit(QCA_SUSPENDING, &qca->flags);
++
++	return ret;
++}
++
++static int __maybe_unused qca_resume(struct device *dev)
++{
++	struct serdev_device *serdev = to_serdev_device(dev);
++	struct qca_serdev *qcadev = serdev_device_get_drvdata(serdev);
++	struct hci_uart *hu = &qcadev->serdev_hu;
++	struct qca_data *qca = hu->priv;
++
++	clear_bit(QCA_SUSPENDING, &qca->flags);
++
++	return 0;
++}
++
++static SIMPLE_DEV_PM_OPS(qca_pm_ops, qca_suspend, qca_resume);
++
++#ifdef CONFIG_OF
+ static const struct of_device_id qca_bluetooth_of_match[] = {
+ 	{ .compatible = "qcom,qca6174-bt" },
+-	{ .compatible = "qcom,wcn3990-bt", .data = &qca_soc_data},
++	{ .compatible = "qcom,qca6390-bt", .data = &qca_soc_data_qca6390},
++	{ .compatible = "qcom,qca9377-bt" },
++	{ .compatible = "qcom,wcn3990-bt", .data = &qca_soc_data_wcn3990},
++	{ .compatible = "qcom,wcn3991-bt", .data = &qca_soc_data_wcn3991},
++	{ .compatible = "qcom,wcn3998-bt", .data = &qca_soc_data_wcn3998},
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, qca_bluetooth_of_match);
++#endif
++
++#ifdef CONFIG_ACPI
++static const struct acpi_device_id qca_bluetooth_acpi_match[] = {
++	{ "QCOM6390", (kernel_ulong_t)&qca_soc_data_qca6390 },
++	{ "DLA16390", (kernel_ulong_t)&qca_soc_data_qca6390 },
++	{ "DLB16390", (kernel_ulong_t)&qca_soc_data_qca6390 },
++	{ "DLB26390", (kernel_ulong_t)&qca_soc_data_qca6390 },
++	{ },
++};
++MODULE_DEVICE_TABLE(acpi, qca_bluetooth_acpi_match);
++#endif
++
+ 
+ static struct serdev_device_driver qca_serdev_driver = {
+ 	.probe = qca_serdev_probe,
+ 	.remove = qca_serdev_remove,
+ 	.driver = {
+ 		.name = "hci_uart_qca",
+-		.of_match_table = qca_bluetooth_of_match,
++		.of_match_table = of_match_ptr(qca_bluetooth_of_match),
++		.acpi_match_table = ACPI_PTR(qca_bluetooth_acpi_match),
++		.shutdown = qca_serdev_shutdown,
++		.pm = &qca_pm_ops,
+ 	},
+ };
+ 
+diff --git a/drivers/bluetooth/hci_uart.h b/drivers/bluetooth/hci_uart.h
+index 067a610..b01a76b 100644
+--- a/drivers/bluetooth/hci_uart.h
++++ b/drivers/bluetooth/hci_uart.h
+@@ -195,6 +195,7 @@ int bcm_deinit(void);
+ #ifdef CONFIG_BT_HCIUART_QCA
+ int qca_init(void);
+ int qca_deinit(void);
++void qca_ldisc_power_off(void);
+ #endif
+ 
+ #ifdef CONFIG_BT_HCIUART_AG6XX
+diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
+index 845d947..6563ed2 100644
+--- a/include/net/bluetooth/hci.h
++++ b/include/net/bluetooth/hci.h
+@@ -192,6 +192,10 @@ enum {
+ 	 *
+ 	 */
+ 	HCI_QUIRK_NON_PERSISTENT_SETUP,
++
++	/* Only in 5.10+ upstream; appended for the backported hci_qca driver. */
++	HCI_QUIRK_USE_BDADDR_PROPERTY,
++	HCI_QUIRK_WIDEBAND_SPEECH_SUPPORTED,
+ };
+ 
+ /* HCI device flags */
