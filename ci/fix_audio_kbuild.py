@@ -15,6 +15,14 @@ s = s.replace("obj-y += dsp/elliptic\n", "")
 s = re.sub(r"#for mius start\nifeq \(\$\(CONFIG_US_PROXIMITY\), y\)\nobj-y \+= dsp/mius\nendif\n#for mius end\n", "", s)
 open(p, "w").write(s)
 
+# elish uses the cs35l41_k81 speaker amp (stock has no audio_aw882xx.ko). The
+# aw882xx codec needs Xiaomi's out-of-tree <linux/mmhardware_sysfs.h> and would
+# also add an unexpected module to the staged set; do not descend into it.
+p2 = "techpack/audio/asoc/codecs/Kbuild"
+s = open(p2).read()
+s = re.sub(r"^[ \t]*obj-y[ \t]*\+=[ \t]*aw882xx/[ \t]*\n", "", s, flags=re.M)
+open(p2, "w").write(s)
+
 n = 0
 for root, _, files in os.walk("techpack/audio"):
     for f in files:
