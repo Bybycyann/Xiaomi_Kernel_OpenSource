@@ -20,7 +20,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/vendor && cd /tmp/vendor
-          curl -sSLo audio.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_audio-kernel/tar.gz/6b1bbe1d6f8ca88309608a066ce9d5f8b8f2766e
+          # pipa-t-oss: the branch with Xiaomi's cs35l41_k81 amp and TERT_MI2S cs35l41 DAI
+          # links that elish's stock machine driver has (elish-r-oss / generic does not).
+          curl -sSLo audio.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_audio-kernel/tar.gz/a703071d0dabb024802d18229f0df5cd994a57b4
           curl -sSLo wlan.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_wlan/tar.gz/8eaec37b5262449f505aa922b7bc87d3eea48f0e
           curl -sSLo data.tar.gz https://codeload.github.com/MiCode/vendor_qcom_opensource_data-kernel/tar.gz/96d7597570b2f54d6f3fc6c5064ce3eb2fb59b14
           curl -sSLo dt.tar.gz https://codeload.github.com/MiCode/kernel_devicetree/tar.gz/43b11af42a275b9415634f4d196579938820896d
@@ -144,7 +146,7 @@ jobs:
         run: |
           set -o pipefail
           export PATH="/tmp/clang-r377782d/bin:$PATH"
-          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang CLANG_TRIPLE=aarch64-linux-gnu- HOSTCC=gcc-12"
+          MAKE_OPTS="ARCH=arm64 O=out CROSS_COMPILE=aarch64-linux-gnu- CC=clang CLANG_TRIPLE=aarch64-linux-gnu- HOSTCC=gcc-12 TARGET_PRODUCT=elish"
           {
             echo "== clang10: AOSP clang r377782d + GNU ld/as, stock.config, RELR off"
             echo "== clang version"; clang --version | head -4
@@ -229,6 +231,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           test -f build.log
+          if [ -d out-modules ]; then tar czf audio-modules.tar.gz out-modules/audio_*.ko; fi
           git add -f build.log
+          if [ -f audio-modules.tar.gz ]; then git add -f audio-modules.tar.gz; fi
           git commit -m "ci: clang10-clean build log for run ${GITHUB_RUN_ID}"
           git push --force origin HEAD:refs/heads/ci-log-clang10-clean
