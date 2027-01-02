@@ -7,7 +7,31 @@
 * Relax -Werror to -Wno-error in every audio Kbuild/Makefile so AOSP clang-10
   warnings do not stop the build.
 """
-import os, re
+import os, re, shutil
+
+# pipa's audio tree links these headers into an Android-tree layout
+# (../../../../../kernel/msm-4.19/...) which does not exist in our kernel
+# tree. Replace the symlinks with the real in-tree headers.
+for dst, src in [
+    ("techpack/audio/include/soc/internal.h", "drivers/base/regmap/internal.h"),
+    ("techpack/audio/soc/core.h", "drivers/pinctrl/core.h"),
+    ("techpack/audio/soc/pinctrl-utils.h", "drivers/pinctrl/pinctrl-utils.h"),
+]:
+    if os.path.islink(dst) or not os.path.exists(dst):
+        os.remove(dst) if os.path.islink(dst) else None
+        shutil.copyfile(src, dst)
+
+# pipa's kona.c references newer Xiaomi platforms than our ELISH-era socinfo.h;
+# add the official values (MiCode kernel pipa-t-oss include/soc/qcom/socinfo.h).
+p = "include/soc/qcom/socinfo.h"
+s = open(p).read()
+if "HARDWARE_PLATFORM_PIPA" not in s:
+    extra = ("#define HARDWARE_PLATFORM_PIPA  4\n"
+             "#define HARDWARE_PLATFORM_PSYCHE  13\n"
+             "#define HARDWARE_PLATFORM_MUNCH  15\n"
+             "#define HARDWARE_PLATFORM_DAGU  16\n")
+    s = re.sub(r"(#define\s+HARDWARE_PLATFORM_ELISH\s+12\s*\n)", r"\1" + extra, s, count=1)
+    open(p, "w").write(s)
 
 p = "techpack/audio/Makefile"
 s = open(p).read()
