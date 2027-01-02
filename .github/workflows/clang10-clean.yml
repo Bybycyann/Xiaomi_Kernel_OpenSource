@@ -50,6 +50,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 ci/fix_audio_kbuild.py 2>&1 | tee -a build.log
+      - name: Install Xiaomi mmhardware_sysfs header required by pipa-t-oss audio
+        run: |
+          set -euo pipefail
+          cp ci/mmhardware_sysfs.h include/linux/mmhardware_sysfs.h
       - name: Apply Droidspaces cgroup prefix fix
         run: |
           set -o pipefail
