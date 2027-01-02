@@ -46,6 +46,10 @@ jobs:
         run: |
           set -o pipefail
           git apply --whitespace=nowarn ci/vendor-wiring.patch 2>&1 | tee -a build.log
+      - name: Adapt pipa-t-oss audio tree for in-tree kbuild
+        run: |
+          set -euo pipefail
+          python3 ci/fix_audio_kbuild.py 2>&1 | tee -a build.log
       - name: Apply Droidspaces cgroup prefix fix
         run: |
           set -o pipefail
